@@ -25,16 +25,29 @@ struct Infix { priority: u8, op: Op }
 
 fn infix(token: Token) -> Option<Infix> {
     if token.kind != Kind.Symbol { return .None }
-    let kind: Arithmetic = match token.text {
-        "+" => .Add,
-        "-" => .Subtract,
-        "*" => .Multiply,
-        "/" => .Divide,
-        "%" => .Remainder,
+    let value = match token.text {
+        "==" => relation(3, .Equal),
+        "!=" => relation(3, .Different),
+        "<" => relation(4, .Less),
+        ">" => relation(4, .Greater),
+        "<=" => relation(4, .AtMost),
+        ">=" => relation(4, .AtLeast),
+        "+" => calculation(5, .Add),
+        "-" => calculation(5, .Subtract),
+        "*" => calculation(6, .Multiply),
+        "/" => calculation(6, .Divide),
+        "%" => calculation(6, .Remainder),
         _ => { return .None },
     }
-    let priority: u8 = if kind == Arithmetic.Add || kind == Arithmetic.Subtract { 5 } else { 6 }
-    .Some { value: Infix { priority, op: .Calculate { kind } } }
+    .Some { value }
+}
+
+fn relation(priority: u8, kind: Relation) -> Infix {
+    Infix { priority, op: .Compare { kind } }
+}
+
+fn calculation(priority: u8, kind: Arithmetic) -> Infix {
+    Infix { priority, op: .Calculate { kind } }
 }
 
 fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
@@ -47,9 +60,10 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
         let close = c.tokens[c.here]
         if !symbol(close, ")") { fail Problem { at: close.at, reason: "expected ')'" } }
         c.here += 1
-    } else if symbol(token, "-") {
+    } else if symbol(token, "-") || symbol(token, "!") {
         expression(mut c, 7, depth + 1)?
-        c.code.push(Instruction { op: .Negate, at })
+        let op: Op = if token.text == "!" { .Not } else { .Negate }
+        c.code.push(Instruction { op, at })
     } else {
         c.code.push(constant(literal(token)?, at))
     }

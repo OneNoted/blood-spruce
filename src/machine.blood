@@ -3,6 +3,8 @@ namespace spruce
 enum Op {
     Constant { value: Value },
     Negate,
+    Not,
+    Compare { kind: Relation },
     Calculate { kind: Arithmetic },
 }
 
@@ -27,6 +29,15 @@ fn execute(code: [Instruction]) -> Value fails { Problem } {
         let at = instruction.at
         match instruction.op {
             .Constant { value } => stack.push(value),
+            .Not => {
+                let on = boolean(pop(mut stack, at)?, at)?
+                stack.push(Value.Flag { on: !on })
+            },
+            .Compare { kind } => {
+                let right = pop(mut stack, at)?
+                let left = pop(mut stack, at)?
+                stack.push(Value.Flag { on: compare(kind, left, right, at)? })
+            },
             .Negate => {
                 let n = integer(pop(mut stack, at)?, at)?
                 stack.push(Value.Integer { n: arithmetic(.Subtract, 0, n, at)? })

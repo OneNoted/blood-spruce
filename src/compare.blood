@@ -1,0 +1,33 @@
+namespace spruce
+
+@derive(Copy, Eq)
+enum Relation { Equal, Different, Less, AtMost, Greater, AtLeast }
+
+fn boolean(value: Value, at: u64) -> bool fails { Problem } {
+    if value is .Flag { on } { return on }
+    fail Problem { at, reason: "expected a boolean" }
+}
+
+fn less(a: Value, b: Value, at: u64) -> bool fails { Problem } {
+    if a is .Integer { n } { return n < integer(b, at)? }
+    if a is .Text { s } {
+        if b is .Text { s: t } {
+            for i: u64 in 0..s.len().min(t.len()) {
+                if s.byte(i) != t.byte(i) { return s.byte(i) < t.byte(i) }
+            }
+            return s.len() < t.len()
+        }
+    }
+    fail Problem { at, reason: "expected two integers or two strings" }
+}
+
+fn compare(kind: Relation, a: Value, b: Value, at: u64) -> bool fails { Problem } {
+    match kind {
+        .Equal => a == b,
+        .Different => a != b,
+        .Less => less(a, b, at)?,
+        .AtMost => !less(b, a, at)?,
+        .Greater => less(b, a, at)?,
+        .AtLeast => !less(a, b, at)?,
+    }
+}
