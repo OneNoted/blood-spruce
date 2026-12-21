@@ -54,7 +54,9 @@ fn function_declaration(mut c: Compiler, base: u64, depth: u64) fails { Problem 
     require_symbol(mut c, ")")?
     let index = c.code.len()
     c.code.push(Instruction { op: .Function { name, arity, end: 0 }, at })
+    c.functions += 1
     block(mut c, depth)?
+    c.functions -= 1
     c.code.push(Instruction { op: .Return, at: c.tokens[c.here - 1].at })
     let end = c.code.len()
     c.code[index].op = .Function { name, arity, end }
@@ -62,4 +64,16 @@ fn function_declaration(mut c: Compiler, base: u64, depth: u64) fails { Problem 
     c.loops = loops
     c.names.push(local)
     c.code.push(Instruction { op: .Bind, at })
+}
+
+fn return_statement(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
+    if c.functions == 0 { fail Problem { at, reason: "return outside a function" } }
+    c.here += 1
+    if symbol(c.tokens[c.here], ";") {
+        c.code.push(constant(Value.Nil, at))
+    } else {
+        expression(mut c, 0, depth)?
+    }
+    require_symbol(mut c, ";")?
+    c.code.push(Instruction { op: .Return, at })
 }

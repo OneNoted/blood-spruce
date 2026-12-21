@@ -25,3 +25,20 @@ test "the compiler rejects malformed signatures" {
     assert (try compile("fn a(x) {} a(3 5)")) is .Err
     assert (try compile("fn a(x) {} a(")) is .Err
 }
+
+test "return exits nested loops and discards a partial expression" {
+    let source = "fn first(n) { var x = 1; while true { if x % n == 0 { 44 + { return x; } } else {}; x = x + 1; } 0 }"
+    assert eval("$source 1 + first(3)")? == "4"
+}
+
+test "return leaves the caller's loop active" {
+    let source = "fn skip(n) { while n < 3 { return; } return n; } var i = 0; while i < 4 { print skip(i); i = i + 1; }"
+    assert interpret(source)?.output == "nil\nnil\nnil\n3\n"
+}
+
+test "return targets the nearest function" {
+    assert eval("fn a() { fn b() { return 7; } return b() * 2; 0 } a()")? == "14"
+    assert (try compile("return 42;")) is .Err
+    assert (try compile("fn a() { return 42 }")) is .Err
+    assert (try compile("while false { fn a() { break; } }")) is .Err
+}
