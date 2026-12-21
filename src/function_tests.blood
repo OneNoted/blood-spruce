@@ -1,0 +1,27 @@
+namespace spruce
+
+test "calls bind arguments and preserve surrounding operands" {
+    assert eval("fn sub(x, y) { x - y } 100 + sub(12, sub(7, 3)) * 2")? == "116"
+    assert eval("fn twice(x) { x + x } twice(\"fog\")")? == "fogfog"
+    assert eval("fn wave() {} wave()")? == "nil"
+}
+
+test "the function can refer to its own declaration" {
+    assert eval("fn factorial(n) { if n <= 1 { 1 } else { n * factorial(n - 1) } } factorial(8)")? == "40320"
+    assert eval("fn fib(n) { if n <= 1 { n } else { fib(n - 1) + fib(n - 2) } } fib(10)")? == "55"
+}
+
+test "functions can be passed around and shadowed" {
+    assert eval("fn scale(n) { n*3 } fn apply(f, x) { f(f(x)) } apply(scale, 4)")? == "36"
+    assert eval("fn rate() { 8 } { fn rate() { 3 } rate() } + rate()")? == "11"
+    assert eval("fn pass(f) { f } fn read() { 99 } pass(read)()")? == "99"
+}
+
+test "the compiler rejects malformed signatures" {
+    assert (try compile("fn a(x,x) {}")) is .Err
+    assert (try compile("fn a(1) {}")) is .Err
+    assert (try compile("fn a(x y) {}")) is .Err
+    assert (try compile("fn a() {} fn a() {}")) is .Err
+    assert (try compile("fn a(x) {} a(3 5)")) is .Err
+    assert (try compile("fn a(x) {} a(")) is .Err
+}

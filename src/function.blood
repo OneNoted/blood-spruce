@@ -1,0 +1,65 @@
+namespace spruce
+
+fn check_binding(c: Compiler, token: Token, base: u64) fails { Problem } {
+    if !name_token(token) { fail Problem { at: token.at, reason: "expected a variable name" } }
+    if c.names.len() >= 256 { fail Problem { at: token.at, reason: "too many local bindings" } }
+    for i in base..c.names.len() {
+        if token.text == c.names[i].name { fail Problem { at: token.at, reason: "name already in use" } }
+    }
+}
+
+fn arguments(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
+    c.here += 1
+    let argc: u64 = 0
+    if !symbol(c.tokens[c.here], ")") {
+        loop {
+            if argc == 32 { fail Problem { at: c.tokens[c.here].at, reason: "too many arguments" } }
+            expression(mut c, 0, depth)?
+            argc += 1
+            if !symbol(c.tokens[c.here], ",") { break }
+            c.here += 1
+        }
+    }
+    require_symbol(mut c, ")")?
+    c.code.push(Instruction { op: .Call { argc }, at })
+}
+
+fn function_declaration(mut c: Compiler, base: u64, depth: u64) fails { Problem } {
+    if depth >= 128 { fail Problem { at: c.tokens[c.here].at, reason: "function too deeply nested" } }
+    c.here += 1
+    let token = c.tokens[c.here]
+    check_binding(c, token, base)?
+    c.here += 1
+    let at = token.at
+    let name = token.text
+    let local = Local { name, writable: false }
+    let previous = c.names
+    let loops = c.loops
+    c.names = [local]
+    c.loops = 0
+    require_symbol(mut c, "(")?
+    let arity: u64 = 0
+    if !symbol(c.tokens[c.here], ")") {
+        loop {
+            let parameter = c.tokens[c.here]
+            if arity == 32 { fail Problem { at: parameter.at, reason: "too many parameters" } }
+            check_binding(c, parameter, 0)?
+            c.names.push(Local { name: parameter.text, writable: false })
+            arity += 1
+            c.here += 1
+            if !symbol(c.tokens[c.here], ",") { break }
+            c.here += 1
+        }
+    }
+    require_symbol(mut c, ")")?
+    let index = c.code.len()
+    c.code.push(Instruction { op: .Function { name, arity, end: 0 }, at })
+    block(mut c, depth)?
+    c.code.push(Instruction { op: .Return, at: c.tokens[c.here - 1].at })
+    let end = c.code.len()
+    c.code[index].op = .Function { name, arity, end }
+    c.names = previous
+    c.loops = loops
+    c.names.push(local)
+    c.code.push(Instruction { op: .Bind, at })
+}

@@ -79,6 +79,10 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
     }
     loop {
         let operator = c.tokens[c.here]
+        if symbol(operator, "(") {
+            arguments(mut c, operator.at, depth + 1)?
+            continue
+        }
         let right = infix(operator) ?? { break }
         if right.priority < minimum { break }
         c.here += 1
