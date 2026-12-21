@@ -2,6 +2,9 @@ namespace spruce
 
 enum Op {
     Constant { value: Value },
+    Function { name: str, arity: u64, end: u64 },
+    Call { argc: u64 },
+    Return,
     Print,
     Discard,
     Bind,
@@ -35,6 +38,8 @@ fn integer(value: Value, at: u64) -> i64 fails { Problem } {
     fail Problem { at, reason: "expected an integer" }
 }
 
+struct CallFrame { resume: u64, height: u64, base: u64, loops: u64 }
+
 struct LoopFrame { start: u64, end: u64, height: u64, base: u64 }
 
 struct Report { value: Value, output: str, steps: u64 }
@@ -61,6 +66,8 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
     let stack: Vec<Value> = []
     let locals: Vec<Value> = []
     let loops: Vec<LoopFrame> = []
+    let calls: Vec<CallFrame> = []
+    let base_slot: u64 = 0
     let pc: u64 = 0
     while pc < code.len() {
         let instruction = code[pc]
@@ -70,14 +77,53 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
         steps += 1
         match instruction.op {
             .Constant { value } => stack.push(value),
+            .Function { name, arity, end } => {
+                if end <= pc || end > code.len() || !(code[end - 1].op is .Return) {
+                    fail Problem { at, reason: "invalid function boundary" }
+                }
+                stack.push(Value.Function { name, arity, entry: pc })
+                pc = end
+            },
+            .Call { argc } => {
+                if calls.len() == 256 { fail Problem { at, reason: "call limit reached" } }
+                if argc >= stack.len() { fail Problem { at, reason: "missing function operand" } }
+                let height = stack.len() - argc - 1
+                let target = stack[height]
+                if target is .Function { name, arity, entry } {
+                    if argc != arity { fail Problem { at, reason: "$name expects $arity arguments, got $argc" } }
+                    if entry >= code.len() { fail Problem { at, reason: "invalid function entry" } }
+                    calls.push(CallFrame { resume: pc, height, base: base_slot, loops: loops.len() })
+                    base_slot = locals.len()
+                    for i in height..stack.len() { locals.push(stack[i]) }
+                    while stack.len() > height { let _ = stack.pop() }
+                    pc = entry
+                } else {
+                    fail Problem { at, reason: "expected a function" }
+                }
+            },
+            .Return => {
+                let frame = calls.pop() ?? { fail Problem { at, reason: "return outside a function" } }
+                let value = pop(mut stack, at)?
+                if stack.len() < frame.height || loops.len() < frame.loops || locals.len() < base_slot {
+                    fail Problem { at, reason: "unbalanced return" }
+                }
+                while stack.len() > frame.height { let _ = stack.pop() }
+                while loops.len() > frame.loops { let _ = loops.pop() }
+                while locals.len() > base_slot { let _ = locals.pop() }
+                stack.push(value)
+                base_slot = frame.base
+                pc = frame.resume
+            },
             .Print => print_line(mut output, display(pop(mut stack, at)?), at)?,
             .Discard => { let _ = pop(mut stack, at)? },
             .Bind => locals.push(pop(mut stack, at)?),
             .Release { base } => {
+                let base = base_slot + base
                 if base > locals.len() { fail Problem { at, reason: "invalid scope" } }
                 while locals.len() > base { let _ = locals.pop() }
             },
             .Load { slot } | .Store { slot } => {
+                let slot = base_slot + slot
                 if slot >= locals.len() { fail Problem { at, reason: "invalid local slot" } }
                 if instruction.op is .Store { .. } { locals[slot] = pop(mut stack, at)? }
                 else { stack.push(locals[slot]) }
@@ -133,6 +179,7 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
             },
         }
     }
+    if calls.len() != 0 { fail Problem { at: 0, reason: "unfinished call" } }
     if loops.len() != 0 { fail Problem { at: 0, reason: "unclosed loop" } }
     if stack.len() != 1 { fail Problem { at: 0, reason: "expected exactly one result" } }
     Report { value: stack[0], output, steps }

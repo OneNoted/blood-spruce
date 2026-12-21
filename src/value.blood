@@ -3,6 +3,7 @@ namespace spruce
 @derive(Eq)
 enum Value {
     Nil,
+    Function { name: str, arity: u64, entry: u64 },
     Flag { on: bool },
     Integer { n: i64 },
     Text { s: str },
@@ -11,6 +12,7 @@ enum Value {
 fn display(value: Value) -> str {
     match value {
         .Nil => "nil",
+        .Function { name, arity, .. } => "<fn $name/$arity>",
         .Flag { on } => if on { "true" } else { "false" },
         .Integer { n } => "$n",
         .Text { s } => s,
