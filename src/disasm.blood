@@ -1,0 +1,47 @@
+namespace spruce
+
+fn quote(text: str) -> str {
+    let escaped = text.replace("\\", "\\\\").replace("\"", "\\\"")
+    let body = escaped.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    "\"$body\""
+}
+
+fn mnemonic(op: Op) -> str {
+    match op {
+        .Constant { value } => match value {
+            .Integer { n } => "int $n",
+            .Text { s } => "text ${quote(s)}",
+            _ => display(value),
+        },
+        .Branch { when, target } => if when { "if.true $target" } else { "if.false $target" },
+        .Negate => "neg",
+        .Not => "not",
+        .CheckFlag => "check.bool",
+        .Calculate { kind } => match kind {
+            .Add => "add",
+            .Subtract => "sub",
+            .Multiply => "mul",
+            .Divide => "div",
+            .Remainder => "rem",
+        },
+        .Compare { kind } => match kind {
+            .Equal => "eq",
+            .Different => "ne",
+            .Less => "lt",
+            .AtMost => "le",
+            .Greater => "gt",
+            .AtLeast => "ge",
+        },
+    }
+}
+
+fn listing(code: [Instruction]) -> str {
+    let out = ""
+    for i: u64 in 0..code.len() {
+        let at = code[i].at
+        let name = mnemonic(code[i].op)
+        if i != 0 { out.push("\n") }
+        out.push("$i @$at $name")
+    }
+    out
+}
