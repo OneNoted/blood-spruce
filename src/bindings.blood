@@ -34,6 +34,7 @@ fn declaration(mut c: Compiler, base: u64, depth: u64) fails { Problem } {
     c.here += 1
     let token = c.tokens[c.here]
     if !name_token(token) { fail Problem { at: token.at, reason: "expected a variable name" } }
+    if c.names.len() >= 256 { fail Problem { at: token.at, reason: "too many local bindings" } }
     for i in base..c.names.len() {
         if token.text == c.names[i].name { fail Problem { at: token.at, reason: "name already in use" } }
     }

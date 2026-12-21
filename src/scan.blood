@@ -10,6 +10,7 @@ fn word_start(c: u8) -> bool {
 }
 
 fn scan(source: str) -> Vec<Token> fails { Problem } {
+    if source.len() > TEXT_LIMIT { fail Problem { at: 0, reason: "source exceeds 1 MiB" } }
     let output: Vec<Token> = []
     let i: u64 = 0
     while i < source.len() {
@@ -21,6 +22,7 @@ fn scan(source: str) -> Vec<Token> fails { Problem } {
             while i < source.len() && source.byte(i) != '\n' && source.byte(i) != '\r' { i += 1 }
             continue
         }
+        if output.len() >= 65535 { fail Problem { at: start, reason: "too many tokens" } }
         if c == '"' {
             output.push(Token { kind: .Text, text: quoted(source, mut i)?, at: start })
             continue
