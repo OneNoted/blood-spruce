@@ -4,7 +4,7 @@ struct Compiler {
     tokens: Vec<Token>
     here: u64 = 0
     code: Vec<Instruction> = []
-    names: Vec<str> = []
+    names: Vec<Local> = []
 }
 
 fn symbol(token: Token, text: str) -> bool {
@@ -93,7 +93,7 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
 
 fn compile(source: str) -> Vec<Instruction> fails { Problem } {
     let c = Compiler { tokens: scan(source)? }
-    while word(c.tokens[c.here], "let") { declaration(mut c)? }
+    statements(mut c)?
     expression(mut c, 0, 0)?
     let last = c.tokens[c.here]
     if last.kind != Kind.End { fail Problem { at: last.at, reason: "unexpected input after expression" } }

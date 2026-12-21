@@ -22,3 +22,16 @@ test "unknown variables point to the reference" {
     }
     assert bad == 11
 }
+
+test "mutable slots store results before the next statement" {
+    assert eval("var x = 1; x = x + 2; let y = x; x = x * 2; x + y")? == "9"
+    assert eval("var state = nil; state = true; !state")? == "false"
+}
+
+test "only var can be assigned to" {
+    assert (try compile("let x = 1; x = 2; x")) is .Err
+    assert (try compile("missing = 1; 0")) is .Err
+    assert (try compile("var var = 2; var")) is .Err
+    assert (try compile("var a = 0; a = 1 a")) is .Err
+    assert eval("var a = 0; a == 1")? == "false"
+}

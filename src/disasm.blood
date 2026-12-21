@@ -16,6 +16,7 @@ fn mnemonic(op: Op) -> str {
         .Branch { when, target } => if when { "if.true $target" } else { "if.false $target" },
         .Bind => "bind",
         .Load { slot } => "load $slot",
+        .Store { slot } => "store $slot",
         .Negate => "neg",
         .Not => "not",
         .CheckFlag => "check.bool",
