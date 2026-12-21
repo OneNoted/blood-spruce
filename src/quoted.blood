@@ -1,0 +1,29 @@
+namespace spruce
+
+fn quoted(source: str, mut i: u64) -> str fails { Problem } {
+    let opening = i - 1
+    let start = i
+    let value = ""
+    while i < source.len() {
+        let c = source.byte(i)
+        if c == '\n' || c == '\r' { break }
+        if c == '"' {
+            value.push(source[start..i])
+            i += 1
+            return value
+        }
+        if c != '\\' { i += 1; continue }
+        value.push(source[start..i])
+        i += 1
+        if i == source.len() { break }
+        let escaped = source.byte(i)
+        if escaped == 'n' { value.push("\n") }
+        else if escaped == 'r' { value.push("\r") }
+        else if escaped == 't' { value.push("\t") }
+        else if escaped == '"' || escaped == '\\' { value.push(source[i..i+1]) }
+        else { fail Problem { at: i - 1, reason: "unknown string escape" } }
+        i += 1
+        start = i
+    }
+    fail Problem { at: opening, reason: "unterminated string" }
+}

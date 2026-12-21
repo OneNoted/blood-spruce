@@ -5,6 +5,7 @@ fn tokens(source: str) -> str fails { Problem } {
     for token in scan(source)? {
         let tag = match token.kind {
             .Word => "word",
+            .Text => "text",
             .Number => "number",
             .Symbol => "symbol",
             .End => "end",

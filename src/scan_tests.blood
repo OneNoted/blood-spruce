@@ -33,3 +33,21 @@ test "comments and doubled symbols stop at the right boundary" {
     assert (try scan("a&b")) is .Err
     assert (try scan("a|b")) is .Err
 }
+
+test "strings preserve Unicode and protect comment markers" {
+    let v = scan("\"a#b\", \"säl 🦭\"")?
+    assert v[0].kind == Kind.Text && v[0].text == "a#b"
+    assert v[2].text == "säl 🦭"
+    let escaped = scan("\"a\\tb\\n\\\"\\\\\"")?
+    assert escaped[0].text == "a\tb\n\"\\"
+    assert scan("\"+\"")?[0].kind == Kind.Text
+}
+
+test "string diagnostics identify the offending escape" {
+    let where_at = try { let _ = scan("\"bad\\q\"")?; 0u64 } catch {
+        Problem { at, .. } => at,
+    }
+    assert where_at == 4
+    assert (try scan("\"unfinished")) is .Err
+    assert (try scan("\"two\nlines\"")) is .Err
+}

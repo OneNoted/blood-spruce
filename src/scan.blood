@@ -1,7 +1,7 @@
 namespace spruce
 
 @derive(Copy, Eq)
-enum Kind { Word, Number, Symbol, End }
+enum Kind { Word, Number, Text, Symbol, End }
 
 struct Token { kind: Kind, text: str, at: u64 }
 
@@ -19,6 +19,10 @@ fn scan(source: str) -> Vec<Token> fails { Problem } {
         if c == ' ' || c == '\t' || c == '\n' || c == '\r' { continue }
         if c == '#' {
             while i < source.len() && source.byte(i) != '\n' && source.byte(i) != '\r' { i += 1 }
+            continue
+        }
+        if c == '"' {
+            output.push(Token { kind: .Text, text: quoted(source, mut i)?, at: start })
             continue
         }
         let kind = Kind.Symbol
