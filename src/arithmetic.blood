@@ -21,3 +21,24 @@ fn arithmetic(op: Arithmetic, a: i64, b: i64, at: u64) -> i64 fails { Problem } 
     }
     result ?? { fail overflow }
 }
+
+const TEXT_LIMIT: u64 = 1048576
+
+fn join_text(a: str, b: str, at: u64) -> str fails { Problem } {
+    if a.len() > TEXT_LIMIT || b.len() > TEXT_LIMIT - a.len() {
+        fail Problem { at, reason: "concatenation exceeds 1 MiB" }
+    }
+    let out = a.clone()
+    out.push(b)
+    out
+}
+
+fn calculate(kind: Arithmetic, a: Value, b: Value, at: u64) -> Value fails { Problem } {
+    if kind == Arithmetic.Add && a is .Text { s } {
+        if b is .Text { s: t } {
+            return .Text { s: join_text(s, t, at)? }
+        }
+        fail Problem { at, reason: "expected a string after +" }
+    }
+    .Integer { n: arithmetic(kind, integer(a, at)?, integer(b, at)?, at)? }
+}

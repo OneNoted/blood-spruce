@@ -62,9 +62,9 @@ fn execute(code: [Instruction]) -> Value fails { Problem } {
                 stack.push(Value.Integer { n: arithmetic(.Subtract, 0, n, at)? })
             },
             .Calculate { kind } => {
-                let right = integer(pop(mut stack, at)?, at)?
-                let left = integer(pop(mut stack, at)?, at)?
-                stack.push(Value.Integer { n: arithmetic(kind, left, right, at)? })
+                let right = pop(mut stack, at)?
+                let left = pop(mut stack, at)?
+                stack.push(calculate(kind, left, right, at)?)
             },
         }
     }

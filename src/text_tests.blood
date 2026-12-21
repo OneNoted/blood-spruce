@@ -1,0 +1,17 @@
+namespace spruce
+
+test "text joins its own type and keeps unicode" {
+    assert eval("\"ab\" + \"c\" + \"💡\"")? == "abc💡"
+    assert eval("\"b\" + \"ee\" == \"bee\"")? == "true"
+    assert eval("\"\" + \"hello\"")? == "hello"
+    assert (try eval("\"ab\" + 1")) is .Err
+    assert (try eval("1 + \"ab\"")) is .Err
+    assert (try eval("\"a\" - \"b\"")) is .Err
+}
+
+test "text budgets count bytes before joining" {
+    let a = "x"
+    for i in 0..19 { a = join_text(a, a, 0)? }
+    assert join_text(a, a, 0)?.len() == 1048576
+    assert (try join_text(a, join_text(a, "💡", 0)?, 2)) is .Err
+}
