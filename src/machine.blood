@@ -2,6 +2,8 @@ namespace spruce
 
 enum Op {
     Constant { value: Value },
+    Print,
+    Discard,
     Bind,
     Release { base: u64 },
     Load { slot: u64 },
@@ -31,7 +33,22 @@ fn integer(value: Value, at: u64) -> i64 fails { Problem } {
     fail Problem { at, reason: "expected an integer" }
 }
 
+struct Report { value: Value, output: str }
+
+fn print_line(mut output: str, text: str, at: u64) fails { Problem } {
+    if text.len() >= TEXT_LIMIT || output.len() >= TEXT_LIMIT - text.len() {
+        fail Problem { at, reason: "output exceeds 1 MiB" }
+    }
+    output.push(text)
+    output.push("\n")
+}
+
 fn execute(code: [Instruction]) -> Value fails { Problem } {
+    run_code(code)?.value
+}
+
+fn run_code(code: [Instruction]) -> Report fails { Problem } {
+    let output = ""
     let stack: Vec<Value> = []
     let locals: Vec<Value> = []
     let pc: u64 = 0
@@ -41,6 +58,8 @@ fn execute(code: [Instruction]) -> Value fails { Problem } {
         let at = instruction.at
         match instruction.op {
             .Constant { value } => stack.push(value),
+            .Print => print_line(mut output, display(pop(mut stack, at)?), at)?,
+            .Discard => { let _ = pop(mut stack, at)? },
             .Bind => locals.push(pop(mut stack, at)?),
             .Release { base } => {
                 if base > locals.len() { fail Problem { at, reason: "invalid scope" } }
@@ -90,5 +109,5 @@ fn execute(code: [Instruction]) -> Value fails { Problem } {
         }
     }
     if stack.len() != 1 { fail Problem { at: 0, reason: "expected exactly one result" } }
-    stack[0]
+    Report { value: stack[0], output }
 }

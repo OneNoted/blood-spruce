@@ -96,12 +96,24 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
     }
 }
 
-fn compile(source: str) -> Vec<Instruction> fails { Problem } {
+fn program(source: str, allow_empty: bool) -> Vec<Instruction> fails { Problem } {
     let c = Compiler { tokens: scan(source)? }
+    if !allow_empty && c.tokens[0].kind == Kind.End {
+        fail Problem { at: c.tokens[0].at, reason: "expected an expression" }
+    }
     sequence(mut c, 0)?
     let last = c.tokens[c.here]
     if last.kind != Kind.End { fail Problem { at: last.at, reason: "unexpected input after expression" } }
     c.code
+}
+
+fn compile(source: str) -> Vec<Instruction> fails { Problem } {
+    program(source, false)?
+}
+
+fn interpret(source: str) -> Report fails { Problem } {
+    let code = program(source, true)?
+    run_code(code)?
 }
 
 fn eval(source: str) -> str fails { Problem } {

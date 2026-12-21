@@ -1,0 +1,31 @@
+namespace spruce
+
+test "scripts keep output and result separate" {
+    let report = interpret("let y = 4; print y; 5 * y; print \"done\"; y * 3")?
+    assert report.output == "4\ndone\n"
+    assert report.value == Value.Integer { n: 12 }
+}
+
+test "statement-only programs return nil" {
+    let report = interpret("print true; print nil;")?
+    assert report.output == "true\nnil\n"
+    assert report.value == Value.Nil
+    assert interpret("")?.value == Value.Nil
+    assert eval("{}")? == "nil"
+    assert (try eval("")) is .Err
+}
+
+test "print follows branch selection and shares the enclosing output" {
+    let text = "if 4 < 0 { print 4; } else { print 1; print 2; }; print 3;"
+    assert interpret(text)?.output == "1\n2\n3\n"
+    assert interpret("1; 2; 3;")?.value == Value.Nil
+    assert (try interpret("print 1")) is .Err
+}
+
+test "output is bounded including the newline" {
+    let out = "x"
+    for i in 0..19 { out = join_text(out, out, 0)? }
+    let piece = out
+    assert (try print_line(mut out, piece, 2)) is .Err
+    assert out == piece
+}

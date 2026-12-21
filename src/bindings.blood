@@ -9,7 +9,7 @@ fn word(token: Token, text: str) -> bool {
 fn name_token(token: Token) -> bool {
     if token.kind != Kind.Word { return false }
     match token.text {
-        "true" | "false" | "nil" | "let" | "var" | "if" | "else" => false,
+        "true" | "false" | "nil" | "let" | "var" | "if" | "else" | "print" => false,
         _ => true,
     }
 }
@@ -60,11 +60,26 @@ fn sequence(mut c: Compiler, depth: u64) fails { Problem } {
     let base = c.names.len()
     loop {
         let token = c.tokens[c.here]
-        if word(token, "let") || word(token, "var") { declaration(mut c, base, depth)? }
-        else if name_token(token) && symbol(c.tokens[c.here + 1], "=") { assignment(mut c, token, depth)? }
-        else { break }
+        let at = token.at
+        if word(token, "let") || word(token, "var") {
+            declaration(mut c, base, depth)?
+        } else if name_token(token) && symbol(c.tokens[c.here + 1], "=") {
+            assignment(mut c, token, depth)?
+        } else if word(token, "print") {
+            c.here += 1
+            expression(mut c, 0, depth)?
+            require_symbol(mut c, ";")?
+            c.code.push(Instruction { op: .Print, at })
+        } else if token.kind == Kind.End || symbol(token, "}") {
+            c.code.push(constant(Value.Nil, at))
+            break
+        } else {
+            expression(mut c, 0, depth)?
+            if !symbol(c.tokens[c.here], ";") { break }
+            c.here += 1
+            c.code.push(Instruction { op: .Discard, at })
+        }
     }
-    expression(mut c, 0, depth)?
     if c.names.len() > base {
         let at = c.tokens[c.here].at
         c.code.push(Instruction { op: .Release { base }, at })

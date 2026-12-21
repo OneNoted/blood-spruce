@@ -16,6 +16,8 @@ fn mnemonic(op: Op) -> str {
         .Branch { when, target } => if when { "if.true $target" } else { "if.false $target" },
         .Jump { target } => "jump $target",
         .SkipFalse { target } => "unless $target",
+        .Print => "print",
+        .Discard => "drop",
         .Bind => "bind",
         .Release { base } => "release $base",
         .Load { slot } => "load $slot",
