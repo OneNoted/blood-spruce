@@ -1,13 +1,22 @@
 namespace spruce
 
-struct Problem { at: u64, reason: str }
+struct Problem { at: u64, reason: str, frames: Vec<CallFrame> = [] }
 
-fn diagnostic(name: str, source: str, at: u64, reason: str) -> str {
+struct Position { line: u64, start: u64 }
+
+fn position(source: str, at: u64) -> Position {
     let line: u64 = 1
     let start: u64 = 0
     for i: u64 in 0..at {
         if source.byte(i) == '\n' { line += 1; start = i + 1 }
     }
+    Position { line, start }
+}
+
+fn diagnostic(name: str, source: str, at: u64, reason: str) -> str {
+    let pos = position(source, at)
+    let line = pos.line
+    let start = pos.start
     let end = at
     while end < source.len() && source.byte(end) != '\n' && source.byte(end) != '\r' { end += 1 }
     let pad = ""
@@ -16,4 +25,18 @@ fn diagnostic(name: str, source: str, at: u64, reason: str) -> str {
         else if (source.byte(i) & 192) != 128 { pad.push(" ") }
     }
     "$name:$line:${at - start + 1}: $reason\n${source[start..end]}\n$pad^"
+}
+
+fn report_problem(name: str, source: str, at: u64, reason: str, frames: [CallFrame]) -> str {
+    let out = diagnostic(name, source, at, reason)
+    let remaining = frames.len()
+    for i in 0..frames.len().min(8) {
+        remaining -= 1
+        let caller = frames[remaining]
+        let pos = position(source, caller.at)
+        let column = caller.at - pos.start + 1
+        out.push("\n  at ${caller.name} ($name:${pos.line}:$column)")
+    }
+    if remaining != 0 { out.push("\n  ... $remaining more calls") }
+    out
 }

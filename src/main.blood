@@ -60,8 +60,8 @@ pub fn main() -> u8 {
             std.sys.Stdio.print(command(mode, source)?)
             0u8
         } catch {
-            Problem { at, reason } => {
-                std.sys.Stdio.eprintln(diagnostic(name, source, at, reason))
+            Problem { at, reason, frames } => {
+                std.sys.Stdio.eprintln(report_problem(name, source, at, reason, frames))
                 1u8
             },
             std.sys.IoError { path, kind } => {

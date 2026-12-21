@@ -38,7 +38,7 @@ fn integer(value: Value, at: u64) -> i64 fails { Problem } {
     fail Problem { at, reason: "expected an integer" }
 }
 
-struct CallFrame { resume: u64, height: u64, base: u64, loops: u64 }
+struct CallFrame { name: str, at: u64, resume: u64, height: u64, base: u64, loops: u64 }
 
 struct LoopFrame { start: u64, end: u64, height: u64, base: u64 }
 
@@ -61,13 +61,21 @@ fn run_code(code: [Instruction]) -> Report fails { Problem } {
 }
 
 fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
+    let frames: Vec<CallFrame> = []
+    try {
+        dispatch(code, budget, mut frames)?
+    } catch {
+        Problem { at, reason, .. } => { fail Problem { at, reason, frames } },
+    }
+}
+
+fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>) -> Report fails { Problem } {
     let steps: u64 = 0
     let output = ""
     let stack: Vec<Value> = []
     let locals: Vec<Slot> = []
     let cells: Vec<Value> = []
     let loops: Vec<LoopFrame> = []
-    let calls: Vec<CallFrame> = []
     let base_slot: u64 = 0
     let pc: u64 = 0
     while pc < code.len() {
@@ -94,7 +102,7 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
                 if target is .Function { name, arity, entry, width, captured, .. } {
                     if argc != arity { fail Problem { at, reason: "$name expects $arity arguments, got $argc" } }
                     if entry >= code.len() { fail Problem { at, reason: "invalid function entry" } }
-                    calls.push(CallFrame { resume: pc, height, base: base_slot, loops: loops.len() })
+                    calls.push(CallFrame { name, at, resume: pc, height, base: base_slot, loops: loops.len() })
                     base_slot = locals.len()
                     for i in 0..width { locals.push(Slot.Direct { value: .Nil }) }
                     for capture in captured {
