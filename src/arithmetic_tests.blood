@@ -1,0 +1,28 @@
+namespace spruce
+
+test "division truncates toward zero and remainder keeps the dividend sign" {
+    assert arithmetic(.Divide, -23, 5, 0)? == -4
+    assert arithmetic(.Remainder, -23, 5, 0)? == -3
+    assert arithmetic(.Multiply, -4, 5, 0)? == -20
+    assert arithmetic(.Add, -20, -3, 0)? == -23
+    assert arithmetic(.Subtract, -20, 3, 0)? == -23
+}
+
+test "a zero divisor is reported at its operator" {
+    let at = try { let _ = arithmetic(.Divide, 1, 0, 9)?; 0 } catch {
+        Problem { at, reason } => at,
+    }
+    assert at == 9
+    assert (try arithmetic(.Remainder, 1, 0, 7)) is .Err
+}
+
+test "overflow on each arithmetic path is a language error" {
+    let top: i64 = 9223372036854775807i64
+    let low: i64 = -top - 1
+    assert (try arithmetic(.Add, top, 1, 2)) is .Err
+    assert (try arithmetic(.Subtract, low, 1, 2)) is .Err
+    assert (try arithmetic(.Multiply, low, -1, 2)) is .Err
+    assert (try arithmetic(.Divide, low, -1, 2)) is .Err
+    assert arithmetic(.Remainder, low, -1, 2)? == 0
+    assert arithmetic(.Add, top, low, 2)? == -1
+}
