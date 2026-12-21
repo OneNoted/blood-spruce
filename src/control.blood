@@ -1,0 +1,29 @@
+namespace spruce
+
+fn block(mut c: Compiler, depth: u64) fails { Problem } {
+    require_symbol(mut c, "{")?
+    sequence(mut c, depth)?
+    require_symbol(mut c, "}")?
+}
+
+fn conditional(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
+    expression(mut c, 0, depth)?
+    let branch = c.code.len()
+    c.code.push(Instruction { op: .SkipFalse { target: 0 }, at })
+    block(mut c, depth)?
+    let next = c.tokens[c.here]
+    if !word(next, "else") { fail Problem { at: next.at, reason: "expected 'else'" } }
+    c.here += 1
+    let jump = c.code.len()
+    c.code.push(Instruction { op: .Jump { target: 0 }, at: next.at })
+    c.code[branch].op = .SkipFalse { target: jump + 1 }
+    let otherwise = c.tokens[c.here]
+    if word(otherwise, "if") {
+        c.here += 1
+        conditional(mut c, otherwise.at, depth + 1)?
+    } else {
+        block(mut c, depth)?
+    }
+    let end = c.code.len()
+    c.code[jump].op = .Jump { target: end }
+}

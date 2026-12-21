@@ -9,7 +9,7 @@ fn word(token: Token, text: str) -> bool {
 fn name_token(token: Token) -> bool {
     if token.kind != Kind.Word { return false }
     match token.text {
-        "true" | "false" | "nil" | "let" | "var" => false,
+        "true" | "false" | "nil" | "let" | "var" | "if" | "else" => false,
         _ => true,
     }
 }

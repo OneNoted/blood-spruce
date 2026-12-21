@@ -9,6 +9,8 @@ enum Op {
     Negate,
     Not,
     Branch { when: bool, target: u64 },
+    Jump { target: u64 },
+    SkipFalse { target: u64 },
     CheckFlag,
     Compare { kind: Relation },
     Calculate { kind: Arithmetic },
@@ -48,6 +50,10 @@ fn execute(code: [Instruction]) -> Value fails { Problem } {
                 if slot >= locals.len() { fail Problem { at, reason: "invalid local slot" } }
                 if instruction.op is .Store { .. } { locals[slot] = pop(mut stack, at)? }
                 else { stack.push(locals[slot]) }
+            },
+            .Jump { target } | .SkipFalse { target } => {
+                if target < pc || target > code.len() { fail Problem { at, reason: "invalid jump" } }
+                if instruction.op is .Jump { .. } || !boolean(pop(mut stack, at)?, at)? { pc = target }
             },
             .Branch { when, target } => {
                 let on = boolean(pop(mut stack, at)?, at)?

@@ -68,6 +68,8 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
         expression(mut c, 7, depth + 1)?
         let op: Op = if token.text == "!" { .Not } else { .Negate }
         c.code.push(Instruction { op, at })
+    } else if word(token, "if") {
+        conditional(mut c, at, depth + 1)?
     } else if name_token(token) {
         let slot = lookup(c.names, token)?
         c.code.push(Instruction { op: .Load { slot }, at })
