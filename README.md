@@ -4,9 +4,10 @@ A scripting language with a bytecode compiler, virtual machine and diagnostic to
 
 ## Build
 
-Install [mise](https://mise.jdx.dev/). It builds the pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter once and shares it between projects.
+Install [mise](https://mise.jdx.dev/) and review [mise.toml](mise.toml). It builds the pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter once and shares it between projects.
 
 ```sh
+mise trust
 mise install
 mise run test
 mise run run -- --help
@@ -54,3 +55,14 @@ print total;
 ```
 
 This prints 55. The file runner only displays what you print. Inline `eval` also displays the last result. See the [script examples and limits](docs/releases/v0.2.0.md).
+
+## Functions and profiling
+
+```sh
+mise run run -- eval 'fn gcd(x,y) { if y == 0 { x } else { gcd(y, x % y) } } gcd(143,91)'
+mise run run -- run examples/primes.spr
+mise run run -- profile examples/primes.spr
+mise run oracle
+```
+
+The first command prints 13. The [sieve](examples/primes.spr) chains closures together to reject composite numbers. The [function guide](docs/releases/v0.3.0.md) covers captured variables, call limits and interpretation of the profiler's instruction counts.
