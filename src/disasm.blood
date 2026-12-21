@@ -18,7 +18,7 @@ fn mnemonic(op: Op) -> str {
         .EndLoop { again } => if again { "continue" } else { "break" },
         .Jump { target } => "jump $target",
         .SkipFalse { target } => "unless $target",
-        .Function { name, arity, end } => "fn $name/$arity until $end",
+        .Function { name, arity, end, .. } => "fn $name/$arity until $end",
         .Call { argc } => "call $argc",
         .Return => "return",
         .Print => "print",

@@ -2,7 +2,7 @@ namespace spruce
 
 fn double_code() -> Vec<Instruction> {
     [
-        Instruction { at: 0, op: .Function { name: "twice", arity: 1, end: 5 } },
+        Instruction { at: 0, op: .Function { name: "twice", arity: 1, end: 5, plan: CapturePlan {} } },
         Instruction { at: 0, op: .Load { slot: 1 } },
         Instruction { at: 0, op: .Load { slot: 1 } },
         Instruction { at: 0, op: .Calculate { kind: .Add } },

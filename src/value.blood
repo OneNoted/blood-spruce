@@ -3,7 +3,7 @@ namespace spruce
 @derive(Eq)
 enum Value {
     Nil,
-    Function { name: str, arity: u64, entry: u64 },
+    Function { name: str, arity: u64, entry: u64, id: u64, width: u64, captured: Vec<Capture> },
     Flag { on: bool },
     Integer { n: i64 },
     Text { s: str },

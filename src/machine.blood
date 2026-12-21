@@ -2,7 +2,7 @@ namespace spruce
 
 enum Op {
     Constant { value: Value },
-    Function { name: str, arity: u64, end: u64 },
+    Function { name: str, arity: u64, end: u64, plan: CapturePlan },
     Call { argc: u64 },
     Return,
     Print,
@@ -64,7 +64,8 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
     let steps: u64 = 0
     let output = ""
     let stack: Vec<Value> = []
-    let locals: Vec<Value> = []
+    let locals: Vec<Slot> = []
+    let cells: Vec<Value> = []
     let loops: Vec<LoopFrame> = []
     let calls: Vec<CallFrame> = []
     let base_slot: u64 = 0
@@ -77,11 +78,12 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
         steps += 1
         match instruction.op {
             .Constant { value } => stack.push(value),
-            .Function { name, arity, end } => {
+            .Function { name, arity, end, plan } => {
                 if end <= pc || end > code.len() || !(code[end - 1].op is .Return) {
                     fail Problem { at, reason: "invalid function boundary" }
                 }
-                stack.push(Value.Function { name, arity, entry: pc })
+                let captured = close_over(plan, base_slot, mut locals, mut cells, at)?
+                stack.push(Value.Function { name, arity, entry: pc, id: steps, width: plan.width, captured })
                 pc = end
             },
             .Call { argc } => {
@@ -89,12 +91,16 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
                 if argc >= stack.len() { fail Problem { at, reason: "missing function operand" } }
                 let height = stack.len() - argc - 1
                 let target = stack[height]
-                if target is .Function { name, arity, entry } {
+                if target is .Function { name, arity, entry, width, captured, .. } {
                     if argc != arity { fail Problem { at, reason: "$name expects $arity arguments, got $argc" } }
                     if entry >= code.len() { fail Problem { at, reason: "invalid function entry" } }
                     calls.push(CallFrame { resume: pc, height, base: base_slot, loops: loops.len() })
                     base_slot = locals.len()
-                    for i in height..stack.len() { locals.push(stack[i]) }
+                    for i in 0..width { locals.push(Slot.Direct { value: .Nil }) }
+                    for capture in captured {
+                        locals[base_slot + capture.slot] = .Shared { cell: capture.cell }
+                    }
+                    for i in height..stack.len() { locals.push(Slot.Direct { value: stack[i] }) }
                     while stack.len() > height { let _ = stack.pop() }
                     pc = entry
                 } else {
@@ -116,7 +122,7 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
             },
             .Print => print_line(mut output, display(pop(mut stack, at)?), at)?,
             .Discard => { let _ = pop(mut stack, at)? },
-            .Bind => locals.push(pop(mut stack, at)?),
+            .Bind => locals.push(Slot.Direct { value: pop(mut stack, at)? }),
             .Release { base } => {
                 let base = base_slot + base
                 if base > locals.len() { fail Problem { at, reason: "invalid scope" } }
@@ -125,8 +131,19 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
             .Load { slot } | .Store { slot } => {
                 let slot = base_slot + slot
                 if slot >= locals.len() { fail Problem { at, reason: "invalid local slot" } }
-                if instruction.op is .Store { .. } { locals[slot] = pop(mut stack, at)? }
-                else { stack.push(locals[slot]) }
+                if instruction.op is .Store { .. } {
+                    let value = pop(mut stack, at)?
+                    match locals[slot] {
+                        .Direct { .. } => locals[slot] = .Direct { value },
+                        .Shared { cell } => cells[cell] = value,
+                    }
+                } else {
+                    let value = match locals[slot] {
+                        .Direct { value } => value,
+                        .Shared { cell } => cells[cell],
+                    }
+                    stack.push(value)
+                }
             },
             .BeginLoop { start, end } => {
                 if start >= pc || end <= pc || end > code.len() { fail Problem { at, reason: "invalid loop" } }
