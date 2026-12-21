@@ -27,3 +27,16 @@ fn conditional(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
     let end = c.code.len()
     c.code[jump].op = .Jump { target: end }
 }
+
+fn while_loop(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
+    c.here += 1
+    let start = c.code.len()
+    expression(mut c, 0, depth)?
+    let branch = c.code.len()
+    c.code.push(Instruction { op: .SkipFalse { target: 0 }, at })
+    block(mut c, depth)?
+    c.code.push(Instruction { op: .Discard, at })
+    c.code.push(Instruction { op: .Jump { target: start }, at })
+    let end = c.code.len()
+    c.code[branch].op = .SkipFalse { target: end }
+}

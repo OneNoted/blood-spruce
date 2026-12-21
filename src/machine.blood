@@ -33,7 +33,7 @@ fn integer(value: Value, at: u64) -> i64 fails { Problem } {
     fail Problem { at, reason: "expected an integer" }
 }
 
-struct Report { value: Value, output: str }
+struct Report { value: Value, output: str, steps: u64 }
 
 fn print_line(mut output: str, text: str, at: u64) fails { Problem } {
     if text.len() >= TEXT_LIMIT || output.len() >= TEXT_LIMIT - text.len() {
@@ -48,6 +48,11 @@ fn execute(code: [Instruction]) -> Value fails { Problem } {
 }
 
 fn run_code(code: [Instruction]) -> Report fails { Problem } {
+    limited(code, 1000000)?
+}
+
+fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
+    let steps: u64 = 0
     let output = ""
     let stack: Vec<Value> = []
     let locals: Vec<Value> = []
@@ -56,6 +61,8 @@ fn run_code(code: [Instruction]) -> Report fails { Problem } {
         let instruction = code[pc]
         pc += 1
         let at = instruction.at
+        if steps == budget { fail Problem { at, reason: "instruction limit reached" } }
+        steps += 1
         match instruction.op {
             .Constant { value } => stack.push(value),
             .Print => print_line(mut output, display(pop(mut stack, at)?), at)?,
@@ -71,7 +78,7 @@ fn run_code(code: [Instruction]) -> Report fails { Problem } {
                 else { stack.push(locals[slot]) }
             },
             .Jump { target } | .SkipFalse { target } => {
-                if target < pc || target > code.len() { fail Problem { at, reason: "invalid jump" } }
+                if target > code.len() { fail Problem { at, reason: "invalid jump" } }
                 if instruction.op is .Jump { .. } || !boolean(pop(mut stack, at)?, at)? { pc = target }
             },
             .Branch { when, target } => {
@@ -109,5 +116,5 @@ fn run_code(code: [Instruction]) -> Report fails { Problem } {
         }
     }
     if stack.len() != 1 { fail Problem { at: 0, reason: "expected exactly one result" } }
-    Report { value: stack[0], output }
+    Report { value: stack[0], output, steps }
 }
