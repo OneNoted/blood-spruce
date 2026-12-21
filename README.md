@@ -32,3 +32,25 @@ mise run oracle
 ```
 
 The optional oracle uses Python 3 to generate small expression trees and compare integer results with a separate evaluator. The interpreter, compiler and normal tests run entirely in Blood.
+
+## Script files
+
+```sh
+mise run run -- check examples/fare.spr
+mise run run -- run examples/fare.spr
+mise run run -- run examples/route.spr
+```
+
+Files can declare immutable values with `let` or assignable slots with `var`. A block returns its final expression. An empty block and a block ending in a statement both return `nil`. Use a semicolon after a binding, assignment, print or discarded expression.
+
+```text
+var total = 0;
+var n = 1;
+while n <= 10 {
+    total = total + n;
+    n = n + 1;
+}
+print total;
+```
+
+This prints 55. The file runner only displays what you print. Inline `eval` also displays the last result. See the [script examples and limits](docs/releases/v0.2.0.md).

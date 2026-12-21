@@ -1,0 +1,13 @@
+let headway = 13;
+let last = 180;
+var t = 0;
+var departures = 0;
+while true {
+    t = t + headway;
+    if t > last { break; } else {};
+    if t >= 50 && t < 80 { continue; } else {};
+    print t;
+    departures = departures + 1;
+}
+print "departures";
+print departures;
