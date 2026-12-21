@@ -1,0 +1,21 @@
+namespace spruce
+
+test "values display without confusing a spelling for a type" {
+    let n = Value.Integer { n: 17 }
+    let s = Value.Text { s: "17" }
+    assert display(n) == display(s)
+    assert n != s
+    assert n == Value.Integer { n: 17 }
+    assert Value.Flag { on: false } != Value.Nil
+    assert display(Value.Nil) == "nil"
+    assert display(Value.Flag { on: true }) == "true"
+}
+
+test "integer literals fit a signed 64 bit slot" {
+    assert decimal("00019", 0)? == 19
+    assert decimal("9223372036854775807", 0)? == 9223372036854775807i64
+    let pos = try { let _ = decimal("9223372036854775808", 17)?; 0 } catch {
+        Problem { at, reason } => at,
+    }
+    assert pos == 17
+}

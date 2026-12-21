@@ -1,0 +1,30 @@
+namespace spruce
+
+@derive(Eq)
+enum Value {
+    Nil,
+    Flag { on: bool },
+    Integer { n: i64 },
+    Text { s: str },
+}
+
+fn display(value: Value) -> str {
+    match value {
+        .Nil => "nil",
+        .Flag { on } => if on { "true" } else { "false" },
+        .Integer { n } => "$n",
+        .Text { s } => s,
+    }
+}
+
+fn decimal(text: str, at: u64) -> i64 fails { Problem } {
+    let n: i64 = 0
+    for i: u64 in 0..text.len() {
+        let digit = (text.byte(i) - '0').to_i64()
+        if n > (9223372036854775807i64 - digit) / 10 {
+            fail Problem { at, reason: "integer literal out of range" }
+        }
+        n = n * 10 + digit
+    }
+    n
+}
