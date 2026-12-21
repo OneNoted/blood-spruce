@@ -1,0 +1,19 @@
+namespace spruce
+
+test "a shadow reads the outer binding before taking effect" {
+    assert eval("let n = 2; let a = { let n = 3*n; n + 4 }; a + n")? == "12"
+    assert eval("let base = 1; { var base = base + 3; base = base + 1; base }")? == "5"
+}
+
+test "locals expire while writes to the enclosing scope survive" {
+    assert eval("var n = 3; let m = { n = 7; let t = 9; n + t }; let t = 12; n + t + m")? == "35"
+    assert (try compile("let y = { let z = 1; z }; z")) is .Err
+    assert (try compile("{ let a = 1; var a = 3; a }")) is .Err
+    assert (try compile("{ 3")) is .Err
+}
+
+test "a block initializer cannot reset the nesting limit" {
+    let source = ""
+    for i in 0..200 { source.push("{ let x = ") }
+    assert (try compile(source)) is .Err
+}

@@ -3,6 +3,7 @@ namespace spruce
 enum Op {
     Constant { value: Value },
     Bind,
+    Release { base: u64 },
     Load { slot: u64 },
     Store { slot: u64 },
     Negate,
@@ -39,6 +40,10 @@ fn execute(code: [Instruction]) -> Value fails { Problem } {
         match instruction.op {
             .Constant { value } => stack.push(value),
             .Bind => locals.push(pop(mut stack, at)?),
+            .Release { base } => {
+                if base > locals.len() { fail Problem { at, reason: "invalid scope" } }
+                while locals.len() > base { let _ = locals.pop() }
+            },
             .Load { slot } | .Store { slot } => {
                 if slot >= locals.len() { fail Problem { at, reason: "invalid local slot" } }
                 if instruction.op is .Store { .. } { locals[slot] = pop(mut stack, at)? }

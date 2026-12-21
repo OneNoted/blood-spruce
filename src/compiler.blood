@@ -61,6 +61,9 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
     if symbol(token, "(") {
         expression(mut c, 0, depth + 1)?
         require_symbol(mut c, ")")?
+    } else if symbol(token, "{") {
+        sequence(mut c, depth + 1)?
+        require_symbol(mut c, "}")?
     } else if symbol(token, "-") || symbol(token, "!") {
         expression(mut c, 7, depth + 1)?
         let op: Op = if token.text == "!" { .Not } else { .Negate }
@@ -93,8 +96,7 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
 
 fn compile(source: str) -> Vec<Instruction> fails { Problem } {
     let c = Compiler { tokens: scan(source)? }
-    statements(mut c)?
-    expression(mut c, 0, 0)?
+    sequence(mut c, 0)?
     let last = c.tokens[c.here]
     if last.kind != Kind.End { fail Problem { at: last.at, reason: "unexpected input after expression" } }
     c.code

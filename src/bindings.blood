@@ -29,38 +29,45 @@ fn lookup(names: [Local], token: Token) -> u64 fails { Problem } {
     fail Problem { at: token.at, reason: "unknown name '${token.text}'" }
 }
 
-fn declaration(mut c: Compiler) fails { Problem } {
+fn declaration(mut c: Compiler, base: u64, depth: u64) fails { Problem } {
     let writable = word(c.tokens[c.here], "var")
     c.here += 1
     let token = c.tokens[c.here]
     if !name_token(token) { fail Problem { at: token.at, reason: "expected a variable name" } }
-    for name in c.names {
-        if token.text == name.name { fail Problem { at: token.at, reason: "name already in use" } }
+    for i in base..c.names.len() {
+        if token.text == c.names[i].name { fail Problem { at: token.at, reason: "name already in use" } }
     }
     c.here += 1
     require_symbol(mut c, "=")?
-    expression(mut c, 0, 0)?
+    expression(mut c, 0, depth)?
     require_symbol(mut c, ";")?
     c.names.push(Local { name: token.text, writable })
     c.code.push(Instruction { op: .Bind, at: token.at })
 }
 
-fn assignment(mut c: Compiler, token: Token) fails { Problem } {
+fn assignment(mut c: Compiler, token: Token, depth: u64) fails { Problem } {
     let slot = lookup(c.names, token)?
     if !c.names[slot].writable {
         fail Problem { at: token.at, reason: "cannot assign to '${token.text}', declared with let" }
     }
     c.here += 2
-    expression(mut c, 0, 0)?
+    expression(mut c, 0, depth)?
     require_symbol(mut c, ";")?
     c.code.push(Instruction { op: .Store { slot }, at: token.at })
 }
 
-fn statements(mut c: Compiler) fails { Problem } {
+fn sequence(mut c: Compiler, depth: u64) fails { Problem } {
+    let base = c.names.len()
     loop {
         let token = c.tokens[c.here]
-        if word(token, "let") || word(token, "var") { declaration(mut c)? }
-        else if name_token(token) && symbol(c.tokens[c.here + 1], "=") { assignment(mut c, token)? }
+        if word(token, "let") || word(token, "var") { declaration(mut c, base, depth)? }
+        else if name_token(token) && symbol(c.tokens[c.here + 1], "=") { assignment(mut c, token, depth)? }
         else { break }
+    }
+    expression(mut c, 0, depth)?
+    if c.names.len() > base {
+        let at = c.tokens[c.here].at
+        c.code.push(Instruction { op: .Release { base }, at })
+        while c.names.len() > base { let _ = c.names.pop() }
     }
 }
