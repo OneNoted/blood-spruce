@@ -1,0 +1,36 @@
+namespace spruce
+
+test "multiplication binds more tightly than subtraction" {
+    assert eval("15 - 2*4")? == "7"
+    assert eval("(15 - 2)*4")? == "52"
+    assert eval("19 - 3 - 4")? == "12"
+    assert eval("20 / 2 / 2")? == "5"
+}
+
+test "prefix minus applies to one complete operand" {
+    assert eval("-2 * -(1+3) % 5")? == "3"
+    assert eval("--9")? == "9"
+}
+
+test "quoted punctuation cannot stand in for syntax" {
+    assert eval("\"nil\"")? == "nil"
+    assert eval("\"-\"")? == "-"
+    assert eval("true # on")? == "true"
+    assert (try eval("3 \"+\" 4")) is .Err
+    assert (try eval("(1 \")\"")) is .Err
+}
+
+test "incomplete and trailing expressions are rejected" {
+    assert (try eval("")) is .Err
+    assert (try eval("3 *")) is .Err
+    assert (try eval("a")) is .Err
+    assert (try eval("()")) is .Err
+    assert (try eval("(1 + 2")) is .Err
+    assert (try eval("3 4")) is .Err
+}
+
+test "deep parentheses report an error before the host runs out of stack" {
+    let source = ""
+    for i in 0..1024 { source.push("(") }
+    assert (try eval(source)) is .Err
+}

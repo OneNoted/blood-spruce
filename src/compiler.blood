@@ -1,0 +1,77 @@
+namespace spruce
+
+struct Compiler {
+    tokens: Vec<Token>
+    here: u64 = 0
+    code: Vec<Instruction> = []
+}
+
+fn symbol(token: Token, text: str) -> bool {
+    token.kind == Kind.Symbol && token.text == text
+}
+
+fn literal(token: Token) -> Value fails { Problem } {
+    let at = token.at
+    if token.kind == Kind.Number { return .Integer { n: decimal(token.text, at)? } }
+    if token.kind == Kind.Text { return .Text { s: token.text } }
+    if token.kind == Kind.Word {
+        if token.text == "nil" { return .Nil }
+        if token.text == "true" || token.text == "false" { return .Flag { on: token.text == "true" } }
+    }
+    fail Problem { at, reason: "expected an expression" }
+}
+
+struct Infix { priority: u8, op: Op }
+
+fn infix(token: Token) -> Option<Infix> {
+    if token.kind != Kind.Symbol { return .None }
+    let kind: Arithmetic = match token.text {
+        "+" => .Add,
+        "-" => .Subtract,
+        "*" => .Multiply,
+        "/" => .Divide,
+        "%" => .Remainder,
+        _ => { return .None },
+    }
+    let priority: u8 = if kind == Arithmetic.Add || kind == Arithmetic.Subtract { 5 } else { 6 }
+    .Some { value: Infix { priority, op: .Calculate { kind } } }
+}
+
+fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
+    let token = c.tokens[c.here]
+    let at = token.at
+    if depth >= 128 { fail Problem { at, reason: "expression too deeply nested" } }
+    c.here += 1
+    if symbol(token, "(") {
+        expression(mut c, 0, depth + 1)?
+        let close = c.tokens[c.here]
+        if !symbol(close, ")") { fail Problem { at: close.at, reason: "expected ')'" } }
+        c.here += 1
+    } else if symbol(token, "-") {
+        expression(mut c, 7, depth + 1)?
+        c.code.push(Instruction { op: .Negate, at })
+    } else {
+        c.code.push(constant(literal(token)?, at))
+    }
+    loop {
+        let operator = c.tokens[c.here]
+        let right = infix(operator) ?? { break }
+        if right.priority < minimum { break }
+        c.here += 1
+        expression(mut c, right.priority + 1, depth + 1)?
+        c.code.push(Instruction { op: right.op, at: operator.at })
+    }
+}
+
+fn compile(source: str) -> Vec<Instruction> fails { Problem } {
+    let c = Compiler { tokens: scan(source)? }
+    expression(mut c, 0, 0)?
+    let last = c.tokens[c.here]
+    if last.kind != Kind.End { fail Problem { at: last.at, reason: "unexpected input after expression" } }
+    c.code
+}
+
+fn eval(source: str) -> str fails { Problem } {
+    let code = compile(source)?
+    display(execute(code)?)
+}
