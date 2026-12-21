@@ -1,0 +1,24 @@
+namespace spruce
+
+test "tokens keep byte positions and an end marker" {
+    let words = scan("a_1 = 2 * (3+4)")?
+    assert words.len() == 10
+    assert words[0].kind == Kind.Word && words[0].text == "a_1"
+    assert words[2].kind == Kind.Number && words[2].at == 6
+    assert words[5].text == "3" && words[5].at == 11
+    assert words[9].kind == Kind.End && words[9].at == 15
+}
+
+test "a bad character points into its own source line" {
+    let text = "one\n  two = ~"
+    let note = try { let _ = scan(text)?; "" } catch {
+        Problem { at, reason } => diagnostic("demo", text, at, reason),
+    }
+    assert note == "demo:2:9: unexpected character\n  two = ~\n        ^"
+}
+
+test "empty scripts have a single token" {
+    let tokens = scan("")?
+    assert tokens.len() == 1
+    assert tokens[0].kind == Kind.End && tokens[0].at == 0
+}

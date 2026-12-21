@@ -1,0 +1,41 @@
+namespace spruce
+
+fn tokens(source: str) -> str fails { Problem } {
+    let out = ""
+    for token in scan(source)? {
+        let tag = match token.kind {
+            .Word => "word",
+            .Number => "number",
+            .Symbol => "symbol",
+            .End => "end",
+        }
+        if out != "" { out.push("\n") }
+        out.push("${token.at} $tag")
+        if token.kind != Kind.End { out.push(" ${token.text}") }
+    }
+    out
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio } {
+        let mode = std.sys.Env.arg(0) ?? "--help"
+        if mode == "--help" {
+            std.sys.Stdio.println("spruce tokens SOURCE")
+            return 0u8
+        }
+        if mode != "tokens" || std.sys.Env.arg(1) is .None || std.sys.Env.arg(2) is .Some { .. } {
+            std.sys.Stdio.eprintln("usage: spruce tokens SOURCE")
+            return 2u8
+        }
+        let source = std.sys.Env.arg(1) ?? ""
+        try {
+            std.sys.Stdio.println(tokens(source)?)
+            0u8
+        } catch {
+            Problem { at, reason } => {
+                std.sys.Stdio.eprintln(diagnostic("<input>", source, at, reason))
+                1u8
+            },
+        }
+    }
+}

@@ -1,0 +1,19 @@
+namespace spruce
+
+struct Problem { at: u64, reason: str }
+
+fn diagnostic(name: str, source: str, at: u64, reason: str) -> str {
+    let line: u64 = 1
+    let start: u64 = 0
+    for i: u64 in 0..at {
+        if source.byte(i) == '\n' { line += 1; start = i + 1 }
+    }
+    let end = at
+    while end < source.len() && source.byte(end) != '\n' && source.byte(end) != '\r' { end += 1 }
+    let pad = ""
+    for i in start..at {
+        if source.byte(i) == '\t' { pad.push("\t") }
+        else if (source.byte(i) & 192) != 128 { pad.push(" ") }
+    }
+    "$name:$line:${at - start + 1}: $reason\n${source[start..end]}\n$pad^"
+}
