@@ -26,3 +26,21 @@ test "the same function object compares equal only to itself" {
     let source = "fn maker() { fn get() { true } get }"
     assert eval("$source let x = maker(); x == x && x != maker()")? == "true"
 }
+
+test "anonymous functions can be returned passed and called" {
+    assert eval("fn(x) { x * x }(7)")? == "49"
+    assert eval("fn plus(x) { fn(y) { x + y } } let f = plus(3); f(4)")? == "7"
+    assert eval("fn apply(f, x) { f(x) } apply(fn(n) { n * 4 }, 5)")? == "20"
+    assert eval("fn() { return 36; }()")? == "36"
+}
+
+test "loop closures keep the binding from the right iteration" {
+    let source = "var f = nil; var g = nil; var i = 0; while i < 2 { let j = i; if i == 0 { f = fn() { j }; } else { g = fn() { j }; }; i = i + 1; }"
+    assert eval("$source f() * 10 + g()")? == "1"
+}
+
+test "anonymous functions reject duplicate parameters and missing bodies" {
+    assert (try compile("fn(x,x) { 0 }")) is .Err
+    assert (try compile("let square = fn(x);")) is .Err
+    assert eval("let n = 3; fn(n) { n + 4 }(8)")? == "12"
+}

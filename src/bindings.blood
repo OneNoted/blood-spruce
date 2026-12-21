@@ -62,7 +62,7 @@ fn sequence(mut c: Compiler, depth: u64) fails { Problem } {
             declaration(mut c, base, depth)?
         } else if word(token, "return") {
             return_statement(mut c, at, depth)?
-        } else if word(token, "fn") {
+        } else if word(token, "fn") && !symbol(c.tokens[c.here + 1], "(") {
             function_declaration(mut c, base, depth + 1)?
         } else if name_token(token) && symbol(c.tokens[c.here + 1], "=") {
             assignment(mut c, token, depth)?

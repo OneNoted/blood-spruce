@@ -25,13 +25,18 @@ fn arguments(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
 }
 
 fn function_declaration(mut c: Compiler, base: u64, depth: u64) fails { Problem } {
-    if depth >= 128 { fail Problem { at: c.tokens[c.here].at, reason: "function too deeply nested" } }
     c.here += 1
     let token = c.tokens[c.here]
     check_binding(c, token, base)?
     c.here += 1
-    let at = token.at
-    let name = token.text
+    function_body(mut c, token.text, token.at, depth)?
+    c.names.push(Local { name: token.text, writable: false })
+    c.code.push(Instruction { op: .Bind, at: token.at })
+}
+
+fn function_body(mut c: Compiler, name: str, at: u64, depth: u64) fails { Problem } {
+    if depth >= 128 { fail Problem { at, reason: "function too deeply nested" } }
+    if c.names.len() >= 256 { fail Problem { at, reason: "too many local bindings" } }
     let local = Local { name, writable: false }
     let width = c.names.len()
     let loops = c.loops
@@ -61,9 +66,8 @@ fn function_declaration(mut c: Compiler, base: u64, depth: u64) fails { Problem 
     let end = c.code.len()
     let plan = plan_captures(c.code, index + 1, width)
     c.code[index].op = .Function { name, arity, end, plan }
-    while c.names.len() > width + 1 { let _ = c.names.pop() }
+    while c.names.len() > width { let _ = c.names.pop() }
     c.loops = loops
-    c.code.push(Instruction { op: .Bind, at })
 }
 
 fn return_statement(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
