@@ -1,0 +1,43 @@
+namespace spruce
+
+enum Op {
+    Constant { value: Value },
+    Negate,
+    Calculate { kind: Arithmetic },
+}
+
+struct Instruction { op: Op, at: u64 }
+
+fn constant(value: Value, at: u64) -> Instruction {
+    Instruction { op: .Constant { value }, at }
+}
+
+fn pop(mut stack: Vec<Value>, at: u64) -> Value fails { Problem } {
+    stack.pop() ?? { fail Problem { at, reason: "missing operand" } }
+}
+
+fn integer(value: Value, at: u64) -> i64 fails { Problem } {
+    if value is .Integer { n } { return n }
+    fail Problem { at, reason: "expected an integer" }
+}
+
+fn execute(code: [Instruction]) -> Value fails { Problem } {
+    let stack: Vec<Value> = []
+    for instruction in code {
+        let at = instruction.at
+        match instruction.op {
+            .Constant { value } => stack.push(value),
+            .Negate => {
+                let n = integer(pop(mut stack, at)?, at)?
+                stack.push(Value.Integer { n: arithmetic(.Subtract, 0, n, at)? })
+            },
+            .Calculate { kind } => {
+                let right = integer(pop(mut stack, at)?, at)?
+                let left = integer(pop(mut stack, at)?, at)?
+                stack.push(Value.Integer { n: arithmetic(kind, left, right, at)? })
+            },
+        }
+    }
+    if stack.len() != 1 { fail Problem { at: 0, reason: "expected exactly one result" } }
+    stack[0]
+}
