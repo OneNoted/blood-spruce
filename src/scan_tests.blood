@@ -22,3 +22,14 @@ test "empty scripts have a single token" {
     assert tokens.len() == 1
     assert tokens[0].kind == Kind.End && tokens[0].at == 0
 }
+
+test "comments and doubled symbols stop at the right boundary" {
+    let words = scan("x<=12 # x == 15\r\n&&y!=8||p>=q==r")?
+    assert words.len() == 14
+    assert words[1].text == "<=" && words[3].text == "&&"
+    assert words[5].text == "!=" && words[7].text == "||"
+    assert words[9].text == ">=" && words[11].text == "=="
+    assert words[3].at == 17
+    assert (try scan("a&b")) is .Err
+    assert (try scan("a|b")) is .Err
+}
