@@ -4,6 +4,7 @@ struct Compiler {
     tokens: Vec<Token>
     here: u64 = 0
     code: Vec<Instruction> = []
+    names: Vec<str> = []
 }
 
 fn symbol(token: Token, text: str) -> bool {
@@ -59,13 +60,14 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
     c.here += 1
     if symbol(token, "(") {
         expression(mut c, 0, depth + 1)?
-        let close = c.tokens[c.here]
-        if !symbol(close, ")") { fail Problem { at: close.at, reason: "expected ')'" } }
-        c.here += 1
+        require_symbol(mut c, ")")?
     } else if symbol(token, "-") || symbol(token, "!") {
         expression(mut c, 7, depth + 1)?
         let op: Op = if token.text == "!" { .Not } else { .Negate }
         c.code.push(Instruction { op, at })
+    } else if name_token(token) {
+        let slot = lookup(c.names, token)?
+        c.code.push(Instruction { op: .Load { slot }, at })
     } else {
         c.code.push(constant(literal(token)?, at))
     }
@@ -91,6 +93,7 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
 
 fn compile(source: str) -> Vec<Instruction> fails { Problem } {
     let c = Compiler { tokens: scan(source)? }
+    while word(c.tokens[c.here], "let") { declaration(mut c)? }
     expression(mut c, 0, 0)?
     let last = c.tokens[c.here]
     if last.kind != Kind.End { fail Problem { at: last.at, reason: "unexpected input after expression" } }

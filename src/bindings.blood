@@ -1,0 +1,43 @@
+namespace spruce
+
+fn word(token: Token, text: str) -> bool {
+    token.kind == Kind.Word && token.text == text
+}
+
+fn name_token(token: Token) -> bool {
+    if token.kind != Kind.Word { return false }
+    match token.text {
+        "true" | "false" | "nil" | "let" => false,
+        _ => true,
+    }
+}
+
+fn require_symbol(mut c: Compiler, text: str) fails { Problem } {
+    let token = c.tokens[c.here]
+    if !symbol(token, text) { fail Problem { at: token.at, reason: "expected '$text'" } }
+    c.here += 1
+}
+
+fn lookup(names: [str], token: Token) -> u64 fails { Problem } {
+    let slot = names.len()
+    while slot > 0 {
+        slot -= 1
+        if names[slot] == token.text { return slot }
+    }
+    fail Problem { at: token.at, reason: "unknown name '${token.text}'" }
+}
+
+fn declaration(mut c: Compiler) fails { Problem } {
+    c.here += 1
+    let token = c.tokens[c.here]
+    if !name_token(token) { fail Problem { at: token.at, reason: "expected a variable name" } }
+    for name in c.names {
+        if token.text == name { fail Problem { at: token.at, reason: "name already in use" } }
+    }
+    c.here += 1
+    require_symbol(mut c, "=")?
+    expression(mut c, 0, 0)?
+    require_symbol(mut c, ";")?
+    c.names.push(token.text)
+    c.code.push(Instruction { op: .Bind, at: token.at })
+}

@@ -1,0 +1,24 @@
+namespace spruce
+
+test "later initializers can read earlier slots" {
+    assert eval("let seconds = 32; let minutes = 2; let total = 60 * minutes + seconds; total")? == "152"
+    assert eval("let greeting = \"Hello\"; greeting + \"!\"")? == "Hello!"
+    assert eval("let flag = true; flag && !false")? == "true"
+}
+
+test "let rejects invalid initialization and reserved names" {
+    assert (try compile("let x = x; x")) is .Err
+    assert (try compile("let x = unknown; 1")) is .Err
+    assert (try compile("let x = 1; let x = 2; x")) is .Err
+    assert (try compile("let nil = 2; nil")) is .Err
+    assert (try compile("let \"x\" = 2; 3")) is .Err
+    assert (try compile("let x 2; x")) is .Err
+    assert (try compile("let x = 2 x")) is .Err
+}
+
+test "unknown variables point to the reference" {
+    let bad = try { let _ = compile("let a = 1; b")?; 0 } catch {
+        Problem { at, reason } => at,
+    }
+    assert bad == 11
+}

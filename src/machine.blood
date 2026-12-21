@@ -2,6 +2,8 @@ namespace spruce
 
 enum Op {
     Constant { value: Value },
+    Bind,
+    Load { slot: u64 },
     Negate,
     Not,
     Branch { when: bool, target: u64 },
@@ -27,6 +29,7 @@ fn integer(value: Value, at: u64) -> i64 fails { Problem } {
 
 fn execute(code: [Instruction]) -> Value fails { Problem } {
     let stack: Vec<Value> = []
+    let locals: Vec<Value> = []
     let pc: u64 = 0
     while pc < code.len() {
         let instruction = code[pc]
@@ -34,6 +37,11 @@ fn execute(code: [Instruction]) -> Value fails { Problem } {
         let at = instruction.at
         match instruction.op {
             .Constant { value } => stack.push(value),
+            .Bind => locals.push(pop(mut stack, at)?),
+            .Load { slot } => {
+                if slot >= locals.len() { fail Problem { at, reason: "invalid local slot" } }
+                stack.push(locals[slot])
+            },
             .Branch { when, target } => {
                 let on = boolean(pop(mut stack, at)?, at)?
                 if on == when {
