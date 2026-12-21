@@ -14,6 +14,8 @@ fn mnemonic(op: Op) -> str {
             _ => display(value),
         },
         .Branch { when, target } => if when { "if.true $target" } else { "if.false $target" },
+        .BeginLoop { start, end } => "loop $start $end",
+        .EndLoop { again } => if again { "continue" } else { "break" },
         .Jump { target } => "jump $target",
         .SkipFalse { target } => "unless $target",
         .Print => "print",

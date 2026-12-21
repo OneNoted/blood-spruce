@@ -3,6 +3,7 @@ namespace spruce
 struct Compiler {
     tokens: Vec<Token>
     here: u64 = 0
+    loops: u64 = 0
     code: Vec<Instruction> = []
     names: Vec<Local> = []
 }

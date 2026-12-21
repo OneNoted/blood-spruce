@@ -9,7 +9,7 @@ fn word(token: Token, text: str) -> bool {
 fn name_token(token: Token) -> bool {
     if token.kind != Kind.Word { return false }
     match token.text {
-        "true" | "false" | "nil" | "let" | "var" | "if" | "else" | "print" | "while" => false,
+        "true" | "false" | "nil" | "let" | "var" | "if" | "else" | "print" | "while" | "break" | "continue" => false,
         _ => true,
     }
 }
@@ -67,6 +67,12 @@ fn sequence(mut c: Compiler, depth: u64) fails { Problem } {
             assignment(mut c, token, depth)?
         } else if word(token, "while") {
             while_loop(mut c, at, depth + 1)?
+        } else if word(token, "continue") || word(token, "break") {
+            if c.loops == 0 { fail Problem { at, reason: "loop control outside a loop" } }
+            c.here += 1
+            require_symbol(mut c, ";")?
+            let again = word(token, "continue")
+            c.code.push(Instruction { op: .EndLoop { again }, at })
         } else if word(token, "print") {
             c.here += 1
             expression(mut c, 0, depth)?

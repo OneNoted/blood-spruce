@@ -12,6 +12,8 @@ enum Op {
     Not,
     Branch { when: bool, target: u64 },
     Jump { target: u64 },
+    BeginLoop { start: u64, end: u64 },
+    EndLoop { again: bool },
     SkipFalse { target: u64 },
     CheckFlag,
     Compare { kind: Relation },
@@ -32,6 +34,8 @@ fn integer(value: Value, at: u64) -> i64 fails { Problem } {
     if value is .Integer { n } { return n }
     fail Problem { at, reason: "expected an integer" }
 }
+
+struct LoopFrame { start: u64, end: u64, height: u64, base: u64 }
 
 struct Report { value: Value, output: str, steps: u64 }
 
@@ -56,6 +60,7 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
     let output = ""
     let stack: Vec<Value> = []
     let locals: Vec<Value> = []
+    let loops: Vec<LoopFrame> = []
     let pc: u64 = 0
     while pc < code.len() {
         let instruction = code[pc]
@@ -76,6 +81,19 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
                 if slot >= locals.len() { fail Problem { at, reason: "invalid local slot" } }
                 if instruction.op is .Store { .. } { locals[slot] = pop(mut stack, at)? }
                 else { stack.push(locals[slot]) }
+            },
+            .BeginLoop { start, end } => {
+                if start >= pc || end <= pc || end > code.len() { fail Problem { at, reason: "invalid loop" } }
+                loops.push(LoopFrame { start, end, height: stack.len(), base: locals.len() })
+            },
+            .EndLoop { again } => {
+                let frame = loops.pop() ?? { fail Problem { at, reason: "missing loop" } }
+                if frame.height > stack.len() || frame.base > locals.len() {
+                    fail Problem { at, reason: "unbalanced loop" }
+                }
+                while stack.len() > frame.height { let _ = stack.pop() }
+                while locals.len() > frame.base { let _ = locals.pop() }
+                pc = if again { frame.start } else { frame.end }
             },
             .Jump { target } | .SkipFalse { target } => {
                 if target > code.len() { fail Problem { at, reason: "invalid jump" } }
@@ -115,6 +133,7 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
             },
         }
     }
+    if loops.len() != 0 { fail Problem { at: 0, reason: "unclosed loop" } }
     if stack.len() != 1 { fail Problem { at: 0, reason: "expected exactly one result" } }
     Report { value: stack[0], output, steps }
 }

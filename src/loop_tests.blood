@@ -23,3 +23,16 @@ test "the instruction budget includes backward branches and the last opcode" {
     }
     assert why == "instruction limit reached"
 }
+
+test "break and continue target only the innermost active loop" {
+    let source = "var i = 0; while i < 3 { i = i + 1; var j = 0; while true { j = j + 1; if j == 1 { continue; } else {}; print i; break; } }"
+    assert interpret(source)?.output == "1\n2\n3\n"
+    assert (try compile("break;")) is .Err
+    assert (try compile("continue;")) is .Err
+    assert (try compile("while true { break }")) is .Err
+}
+
+test "loop control unwinds local slots and pending arithmetic" {
+    let source = "10 + { var n = 1; while true { let x = n; 40 + { n = n + 1; if n < 3 { continue; } else { break; } }; } let x = 20; x + n }"
+    assert eval(source)? == "33"
+}

@@ -34,9 +34,12 @@ fn while_loop(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
     expression(mut c, 0, depth)?
     let branch = c.code.len()
     c.code.push(Instruction { op: .SkipFalse { target: 0 }, at })
+    c.code.push(Instruction { op: .BeginLoop { start, end: 0 }, at })
+    c.loops += 1
     block(mut c, depth)?
-    c.code.push(Instruction { op: .Discard, at })
-    c.code.push(Instruction { op: .Jump { target: start }, at })
+    c.loops -= 1
+    c.code.push(Instruction { op: .EndLoop { again: true }, at })
     let end = c.code.len()
     c.code[branch].op = .SkipFalse { target: end }
+    c.code[branch + 1].op = .BeginLoop { start, end }
 }
