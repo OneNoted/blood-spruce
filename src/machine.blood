@@ -38,7 +38,7 @@ fn integer(value: Value, at: u64) -> i64 fails { Problem } {
     fail Problem { at, reason: "expected an integer" }
 }
 
-struct CallFrame { name: str, at: u64, resume: u64, height: u64, base: u64, loops: u64 }
+struct CallFrame { meter: u64, name: str, at: u64, resume: u64, height: u64, base: u64, loops: u64 }
 
 struct LoopFrame { start: u64, end: u64, height: u64, base: u64 }
 
@@ -61,15 +61,21 @@ fn run_code(code: [Instruction]) -> Report fails { Problem } {
 }
 
 fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
+    let profile = Profile {}
+    run_profiled(code, budget, mut profile)?
+}
+
+fn run_profiled(code: [Instruction], budget: u64, mut profile: Profile) -> Report fails { Problem } {
     let frames: Vec<CallFrame> = []
     try {
-        dispatch(code, budget, mut frames)?
+        dispatch(code, budget, mut frames, mut profile)?
     } catch {
         Problem { at, reason, .. } => { fail Problem { at, reason, frames } },
     }
 }
 
-fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>) -> Report fails { Problem } {
+fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>, mut profile: Profile) -> Report fails { Problem } {
+    let metered = profile.rows.len() != 0
     let steps: u64 = 0
     let output = ""
     let stack: Vec<Value> = []
@@ -84,6 +90,7 @@ fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>) -> Repo
         let at = instruction.at
         if steps == budget { fail Problem { at, reason: "instruction limit reached" } }
         steps += 1
+        if metered { profile.rows[profile.current].steps += 1 }
         match instruction.op {
             .Constant { value } => stack.push(value),
             .Function { name, arity, end, plan } => {
@@ -102,7 +109,8 @@ fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>) -> Repo
                 if target is .Function { name, arity, entry, width, captured, .. } {
                     if argc != arity { fail Problem { at, reason: "$name expects $arity arguments, got $argc" } }
                     if entry >= code.len() { fail Problem { at, reason: "invalid function entry" } }
-                    calls.push(CallFrame { name, at, resume: pc, height, base: base_slot, loops: loops.len() })
+                    calls.push(CallFrame { meter: profile.current, name, at, resume: pc, height, base: base_slot, loops: loops.len() })
+                    if metered { enter_call(mut profile, name, code[entry - 1].at, calls.len()) }
                     base_slot = locals.len()
                     for i in 0..width { locals.push(Slot.Direct { value: .Nil }) }
                     for capture in captured {
@@ -125,6 +133,7 @@ fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>) -> Repo
                 while loops.len() > frame.loops { let _ = loops.pop() }
                 while locals.len() > base_slot { let _ = locals.pop() }
                 stack.push(value)
+                profile.current = frame.meter
                 base_slot = frame.base
                 pc = frame.resume
             },

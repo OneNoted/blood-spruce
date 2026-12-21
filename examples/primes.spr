@@ -1,0 +1,32 @@
+fn exclude(divisor, earlier) {
+    fn(n) { n % divisor != 0 && earlier(n) }
+}
+
+fn primes(limit, visit) {
+    var passes = fn(n) { true };
+    var n = 2;
+    while n <= limit {
+        if passes(n) {
+            visit(n);
+            if n * n <= limit {
+                passes = exclude(n, passes);
+            } else {};
+        } else {};
+        n = n + 1;
+    }
+}
+
+fn count() {
+    var total = 0;
+    fn(n) {
+        if n == nil { return total; } else {};
+        total = total + 1;
+        print n;
+        total
+    }
+}
+
+let show = count();
+primes(100, show);
+print "count";
+print show(nil);

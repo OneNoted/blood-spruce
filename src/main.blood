@@ -22,13 +22,14 @@ fn command(mode: str, source: str) -> str fails { Problem } {
     if mode == "disasm" { return "${listing(compile(source)?)}\n" }
     let code = program(source, mode != "eval")?
     if mode == "check" { return "ok\n" }
+    if mode == "profile" { return format_profile(source, measure(code)?) }
     let report = run_code(code)?
     if mode == "eval" { return "${report.output}${display(report.value)}\n" }
     report.output
 }
 
 fn usage() -> str {
-    "spruce (eval|tokens|disasm) SOURCE\nspruce (run|check) FILE"
+    "spruce (eval|tokens|disasm) SOURCE\nspruce (run|check|profile) FILE"
 }
 
 pub fn main() -> u8 {
@@ -38,7 +39,7 @@ pub fn main() -> u8 {
             std.sys.Stdio.println(usage())
             return 0u8
         }
-        let file = mode == "run" || mode == "check"
+        let file = mode == "run" || mode == "check" || mode == "profile"
         let inline = mode == "eval" || mode == "tokens" || mode == "disasm"
         if (!file && !inline) || std.sys.Env.arg(1) is .None || std.sys.Env.arg(2) is .Some { .. } {
             std.sys.Stdio.eprintln(usage())

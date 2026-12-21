@@ -1,0 +1,32 @@
+namespace spruce
+
+test "exclusive step counts add up and recursion shares a row" {
+    let source = "fn sum(n) { if n == 0 { 0 } else { n + sum(n-1) } } print sum(4);"
+    let report = interpret(source)?
+    let profile = measure(compile(source)?)?
+    assert report.output == "10\n"
+    assert profile.peak == 5
+    assert profile.rows.len() == 2
+    assert profile.rows[1].name == "sum"
+    assert profile.rows[1].calls == 5
+    assert profile.rows[0].steps + profile.rows[1].steps == report.steps
+    assert profile.rows[0].steps == 8
+}
+
+test "declaration sites disambiguate names" {
+    let source = "fn a() { 1 } a(); { fn a() { 2 } a() }"
+    let profile = measure(compile(source)?)?
+    assert profile.rows.len() == 3
+    assert profile.rows[1].at != profile.rows[2].at
+}
+
+test "a closure factory shares one profile row across instances" {
+    let source = "fn maker(n) { fn() { n } } print maker(5)(); print maker(6)();"
+    let text = command("profile", source)?
+    assert text.contains("depth 1")
+    assert text.contains("maker")
+    assert text.contains("<anonymous>")
+    let profile = measure(compile(source)?)?
+    assert profile.rows.len() == 3
+    assert profile.rows[2].calls == 2
+}
