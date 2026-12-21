@@ -4,6 +4,8 @@ enum Op {
     Constant { value: Value },
     Negate,
     Not,
+    Branch { when: bool, target: u64 },
+    CheckFlag,
     Compare { kind: Relation },
     Calculate { kind: Arithmetic },
 }
@@ -25,10 +27,27 @@ fn integer(value: Value, at: u64) -> i64 fails { Problem } {
 
 fn execute(code: [Instruction]) -> Value fails { Problem } {
     let stack: Vec<Value> = []
-    for instruction in code {
+    let pc: u64 = 0
+    while pc < code.len() {
+        let instruction = code[pc]
+        pc += 1
         let at = instruction.at
         match instruction.op {
             .Constant { value } => stack.push(value),
+            .Branch { when, target } => {
+                let on = boolean(pop(mut stack, at)?, at)?
+                if on == when {
+                    if target <= pc || target > code.len() {
+                        fail Problem { at, reason: "invalid branch target" }
+                    }
+                    stack.push(Value.Flag { on })
+                    pc = target
+                }
+            },
+            .CheckFlag => {
+                let on = boolean(pop(mut stack, at)?, at)?
+                stack.push(Value.Flag { on })
+            },
             .Not => {
                 let on = boolean(pop(mut stack, at)?, at)?
                 stack.push(Value.Flag { on: !on })

@@ -26,6 +26,8 @@ struct Infix { priority: u8, op: Op }
 fn infix(token: Token) -> Option<Infix> {
     if token.kind != Kind.Symbol { return .None }
     let value = match token.text {
+        "||" => Infix { priority: 1, op: .Branch { when: true, target: 0 } },
+        "&&" => Infix { priority: 2, op: .Branch { when: false, target: 0 } },
         "==" => relation(3, .Equal),
         "!=" => relation(3, .Different),
         "<" => relation(4, .Less),
@@ -72,8 +74,18 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
         let right = infix(operator) ?? { break }
         if right.priority < minimum { break }
         c.here += 1
-        expression(mut c, right.priority + 1, depth + 1)?
-        c.code.push(Instruction { op: right.op, at: operator.at })
+        let at = operator.at
+        if right.op is .Branch { when, target } {
+            let slot = c.code.len()
+            c.code.push(Instruction { op: right.op, at })
+            expression(mut c, right.priority + 1, depth + 1)?
+            c.code.push(Instruction { op: .CheckFlag, at })
+            let end = c.code.len()
+            c.code[slot].op = .Branch { when, target: end }
+        } else {
+            expression(mut c, right.priority + 1, depth + 1)?
+            c.code.push(Instruction { op: right.op, at })
+        }
     }
 }
 
