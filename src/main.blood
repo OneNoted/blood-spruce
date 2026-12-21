@@ -17,29 +17,59 @@ fn tokens(source: str) -> str fails { Problem } {
     out
 }
 
+fn command(mode: str, source: str) -> str fails { Problem } {
+    if mode == "tokens" { return "${tokens(source)?}\n" }
+    if mode == "disasm" { return "${listing(compile(source)?)}\n" }
+    let code = program(source, mode != "eval")?
+    if mode == "check" { return "ok\n" }
+    let report = run_code(code)?
+    if mode == "eval" { return "${report.output}${display(report.value)}\n" }
+    report.output
+}
+
+fn usage() -> str {
+    "spruce (eval|tokens|disasm) SOURCE\nspruce (run|check) FILE"
+}
+
 pub fn main() -> u8 {
-    provide { std.sys.SystemEnv, std.sys.SystemStdio } {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemFs } {
         let mode = std.sys.Env.arg(0) ?? "--help"
         if mode == "--help" {
-            std.sys.Stdio.println("spruce (eval|tokens|disasm) SOURCE")
+            std.sys.Stdio.println(usage())
             return 0u8
         }
-        if (mode != "tokens" && mode != "eval" && mode != "disasm") || std.sys.Env.arg(1) is .None || std.sys.Env.arg(2) is .Some { .. } {
-            std.sys.Stdio.eprintln("usage: spruce (eval|tokens|disasm) SOURCE")
+        let file = mode == "run" || mode == "check"
+        let inline = mode == "eval" || mode == "tokens" || mode == "disasm"
+        if (!file && !inline) || std.sys.Env.arg(1) is .None || std.sys.Env.arg(2) is .Some { .. } {
+            std.sys.Stdio.eprintln(usage())
             return 2u8
         }
-        let source = std.sys.Env.arg(1) ?? ""
+        let arg = std.sys.Env.arg(1) ?? ""
+        let name = if file { arg.clone() } else { "<input>" }
+        let source = ""
         try {
-            let value = match mode {
-                "tokens" => tokens(source)?,
-                "disasm" => listing(compile(source)?),
-                _ => eval(source)?,
+            if file {
+                if std.sys.Fs.stat(name)?.len > TEXT_LIMIT {
+                    std.sys.Stdio.eprintln("$name: source exceeds 1 MiB")
+                    return 1u8
+                }
+                source = std.sys.Fs.read_text(name)?
+            } else {
+                source = arg
             }
-            std.sys.Stdio.println(value)
+            std.sys.Stdio.print(command(mode, source)?)
             0u8
         } catch {
             Problem { at, reason } => {
-                std.sys.Stdio.eprintln(diagnostic("<input>", source, at, reason))
+                std.sys.Stdio.eprintln(diagnostic(name, source, at, reason))
+                1u8
+            },
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("$path: $kind")
+                1u8
+            },
+            std.Malformed { at } => {
+                std.sys.Stdio.eprintln("$name: invalid UTF-8 at byte $at")
                 1u8
             },
         }

@@ -1,0 +1,13 @@
+let minutes = 95;
+let peak = true;
+let fare = if minutes <= 30 {
+    25
+} else if minutes <= 90 {
+    40
+} else {
+    65
+};
+var total = fare;
+if peak { total = total + 5; } else {};
+print "fare in crowns";
+print total;

@@ -29,3 +29,12 @@ test "output is bounded including the newline" {
     assert (try print_line(mut out, piece, 2)) is .Err
     assert out == piece
 }
+
+test "check compiles without evaluating and file mode only emits print" {
+    assert command("check", "1/0")? == "ok\n"
+    assert (try command("check", "(")) is .Err
+    assert (try command("run", "1/0")) is .Err
+    assert command("run", "print 1; 2")? == "1\n"
+    assert command("eval", "print 1; 2")? == "1\n2\n"
+    assert command("run", "")? == ""
+}
