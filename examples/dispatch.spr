@@ -1,0 +1,22 @@
+fn dispatch(orders) {
+    var pending = [];
+    var shipped = dict {};
+    var total = 0;
+    for order in orders {
+        let units = get(order, "units", nil);
+        if units == nil {
+            pending = append(pending, order["id"]);
+        } else {
+            let region = order["region"];
+            shipped = put(shipped, region, get(shipped, region, 0) + units);
+            total = total + units;
+        };
+    }
+    dict {
+        "pending": pending,
+        "regions": shipped,
+        "shipped": total,
+    }
+}
+
+dispatch

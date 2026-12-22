@@ -29,7 +29,7 @@ fn command(mode: str, source: str) -> str fails { Problem } {
 }
 
 fn usage() -> str {
-    "spruce (eval|tokens|disasm) SOURCE\nspruce (run|check|profile) FILE"
+    "spruce (eval|tokens|disasm) SOURCE\nspruce (run|check|profile) FILE\nspruce filter SCRIPT (DATA.json|-)"
 }
 
 pub fn main() -> u8 {
@@ -39,15 +39,18 @@ pub fn main() -> u8 {
             std.sys.Stdio.println(usage())
             return 0u8
         }
-        let file = mode == "run" || mode == "check" || mode == "profile"
+        let filter = mode == "filter"
+        let file = filter || mode == "run" || mode == "check" || mode == "profile"
         let inline = mode == "eval" || mode == "tokens" || mode == "disasm"
-        if (!file && !inline) || std.sys.Env.arg(1) is .None || std.sys.Env.arg(2) is .Some { .. } {
+        let arity: u64 = if filter { 3 } else { 2 }
+        if (!file && !inline) || std.sys.Env.arg(arity-1) is .None || std.sys.Env.arg(arity) is .Some { .. } {
             std.sys.Stdio.eprintln(usage())
             return 2u8
         }
         let arg = std.sys.Env.arg(1) ?? ""
         let name = if file { arg.clone() } else { "<input>" }
         let source = ""
+        let reading = name
         try {
             if file {
                 if std.sys.Fs.stat(name)?.len > TEXT_LIMIT {
@@ -58,11 +61,22 @@ pub fn main() -> u8 {
             } else {
                 source = arg
             }
-            std.sys.Stdio.print(command(mode, source)?)
+            if filter {
+                let code = compile(source)?
+                reading = std.sys.Env.arg(2) ?? "-"
+                let input = load_input(reading)?
+                std.sys.Stdio.print(transform(code, input)?)
+            } else {
+                std.sys.Stdio.print(command(mode, source)?)
+            }
             0u8
         } catch {
             Problem { at, reason, frames } => {
                 std.sys.Stdio.eprintln(report_problem(name, source, at, reason, frames))
+                1u8
+            },
+            InputError { why } => {
+                std.sys.Stdio.eprintln("$reading: $why")
                 1u8
             },
             std.sys.IoError { path, kind } => {
@@ -70,7 +84,7 @@ pub fn main() -> u8 {
                 1u8
             },
             std.Malformed { at } => {
-                std.sys.Stdio.eprintln("$name: invalid UTF-8 at byte $at")
+                std.sys.Stdio.eprintln("$reading: invalid UTF-8 at byte $at")
                 1u8
             },
         }

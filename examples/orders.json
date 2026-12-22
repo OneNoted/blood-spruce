@@ -1,0 +1,6 @@
+[
+  {"id": 1, "region": "West", "units": 10},
+  {"id": 2, "region": "East", "units": 8},
+  {"id": 3, "region": "West", "units": null},
+  {"id": 4, "region": "South, coastal", "units": 15}
+]
