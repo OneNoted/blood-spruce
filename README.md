@@ -98,4 +98,6 @@ The [ferry planner](examples/ferry/plan.spr) imports sailing and pricing functio
 
 ## Editor
 
-Start the [language server](docs/releases/v0.7.0.md) in this checkout with `mise exec -- transfusion run -- lsp`. It can find definitions and references, show signatures, report compiler errors and check that a rename preserves lexical scope. Try `mise run editor` for the protocol checks or `mise run neovim` for a headless Neovim session.
+Start the [language server](docs/releases/v0.7.0.md) in this checkout with `mise exec -- transfusion run -- lsp`. It can find definitions and references, report compiler errors and check that a rename preserves lexical scope. [Try an unfinished call](docs/releases/v0.8.0.md) for completion, signature help, spelling corrections and links to open sibling modules.
+
+Run `mise run editor` for the protocol checks or `mise run neovim` for a headless Neovim session.
