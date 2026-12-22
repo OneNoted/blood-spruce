@@ -81,6 +81,7 @@ struct Machine {
     loops: Vec<LoopFrame> = []
     calls: Vec<CallFrame> = []
     fault: Option<Problem> = .None
+    boundaries: Vec<bool> = []
 }
 
 fn run_profiled(code: [Instruction], budget: u64, mut profile: Profile) -> Report fails { Problem } {
@@ -106,8 +107,10 @@ fn advance_to(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: 
 
 fn dispatch(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: u64) -> bool fails { Problem } {
     let metered = profile.rows.len() != 0
+    let started = vm.steps
     while vm.pc < code.len() {
         if vm.steps >= stop { return false }
+        if vm.boundaries.len() != 0 && vm.steps != started && vm.boundaries[vm.pc] { return false }
         let instruction = code[vm.pc]
         vm.pc += 1
         let at = instruction.at

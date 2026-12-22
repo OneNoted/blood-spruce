@@ -1,0 +1,74 @@
+namespace spruce
+
+@derive(Copy, Eq)
+enum Motion { Into, Over, Out, Go }
+
+@derive(Copy, Eq)
+enum Halt { Entry, Step, Exit, Fault }
+
+struct Debugger {
+    listing: Listing
+    vm: Machine = Machine {}
+    limit: u64
+    halt: Halt = .Entry
+}
+
+fn debugger(listing: Listing, limit: u64) -> Debugger {
+    let debug = Debugger { listing, limit }
+    for i: u64 in 0..listing.code.len() { debug.vm.boundaries.push(false) }
+    for site in listing.sites {
+        if !site.call { debug.vm.boundaries[site.pc] = true }
+    }
+    if listing.code.len() == 0 || !debug.vm.boundaries[0] {
+        if proceed(mut debug,.Into) == Halt.Step { debug.halt = .Entry }
+    }
+    debug
+}
+
+fn site_index(sites: [Site], pc: u64) -> Option<u64> {
+    let lo: u64 = 0
+    let hi = sites.len()
+    while lo < hi {
+        let middle = lo + (hi-lo) / 2
+        if sites[middle].pc <= pc { lo = middle+1 } else { hi = middle }
+    }
+    if lo > 0 && sites[lo-1].pc == pc { return .Some { value:lo-1 } }
+    .None
+}
+
+fn debug_at(debug: Debugger) -> u64 {
+    if debug.vm.fault is .Some { value } { return value.at }
+    if site_index(debug.listing.sites,debug.vm.pc) is .Some { value } {
+        return debug.listing.sites[value].at
+    }
+    0
+}
+
+fn run_until(mut debug: Debugger, motion: Motion) -> Halt fails { Problem } {
+    let from = debug.vm.calls.len()
+    let profile = Profile {}
+    loop {
+        if advance_to(debug.listing.code,mut debug.vm,mut profile,debug.limit)? { return .Exit }
+        if debug.vm.steps >= debug.limit {
+            fail Problem { at:debug.listing.code[debug.vm.pc].at, reason:"instruction limit reached", frames:debug.vm.calls }
+        }
+        let depth = debug.vm.calls.len()
+        if motion == Motion.Into || (motion == Motion.Over && depth <= from) || (motion == Motion.Out && depth < from) {
+            return .Step
+        }
+    }
+}
+
+fn proceed(mut debug: Debugger, motion: Motion) -> Halt {
+    if debug.halt == Halt.Fault || debug.halt == Halt.Exit { return debug.halt }
+    let halt = try {
+        run_until(mut debug,motion)?
+    } catch {
+        Problem { at, reason, frames } => {
+            debug.vm.fault = .Some { value:Problem { at, reason, frames } }
+            Halt.Fault
+        },
+    }
+    debug.halt = halt
+    halt
+}
