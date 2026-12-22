@@ -29,15 +29,16 @@ fn function_declaration(mut c: Compiler, base: u64, depth: u64) fails { Problem 
     let token = c.tokens[c.here]
     check_binding(c, token, base)?
     c.here += 1
-    function_body(mut c, token.text, token.at, depth)?
-    c.names.push(Local { name: token.text, writable: false })
+    let local = define_local(mut c, token, .Function)
+    function_body(mut c, local, token.at, depth)?
+    c.names.push(local)
     c.code.push(Instruction { op: .Bind, at: token.at })
 }
 
-fn function_body(mut c: Compiler, name: str, at: u64, depth: u64) fails { Problem } {
+fn function_body(mut c: Compiler, local: Local, at: u64, depth: u64) fails { Problem } {
     if depth >= 128 { fail Problem { at, reason: "function too deeply nested" } }
     if c.names.len() >= 256 { fail Problem { at, reason: "too many local bindings" } }
-    let local = Local { name, writable: false }
+    let name = local.name
     let width = c.names.len()
     let loops = c.loops
     c.names.push(local)
@@ -49,7 +50,8 @@ fn function_body(mut c: Compiler, name: str, at: u64, depth: u64) fails { Proble
             let parameter = c.tokens[c.here]
             if arity == 32 { fail Problem { at: parameter.at, reason: "too many parameters" } }
             check_binding(c, parameter, width)?
-            c.names.push(Local { name: parameter.text, writable: false })
+            let argument = define_local(mut c, parameter, .Parameter)
+            c.names.push(argument)
             arity += 1
             c.here += 1
             if !symbol(c.tokens[c.here], ",") { break }

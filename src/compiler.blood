@@ -7,6 +7,8 @@ struct Compiler {
     functions: u64 = 0
     code: Vec<Instruction> = []
     names: Vec<Local> = []
+    indexing: bool = false
+    marks: Vec<Occurrence> = []
 }
 
 fn symbol(token: Token, text: str) -> bool {
@@ -75,13 +77,15 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
     } else if word(token, "dict") {
         dictionary_literal(mut c, at, depth + 1)?
     } else if word(token, "fn") {
-        function_body(mut c, "<anonymous>", at, depth + 1)?
+        function_body(mut c, Local { name: "<anonymous>", writable: false }, at, depth + 1)?
     } else if word(token, "if") {
         let _ = conditional(mut c, at, depth + 1, false)?
     } else if name_token(token) {
         if lookup(c.names, token) is .Some { value: slot } {
+            reference(mut c, token, slot, .Read)
             c.code.push(Instruction { op: .Load { slot }, at })
         } else if builtin_arity(token.text) is .Some { .. } {
+            if c.indexing { let _ = define_local(mut c, token, .Builtin) }
             c.code.push(constant(Value.Builtin { name: token.text }, at))
         } else {
             fail Problem { at, reason: "unknown name '${token.text}'" }
@@ -126,9 +130,7 @@ fn program(source: str, allow_empty: bool) -> Vec<Instruction> fails { Problem }
     if !allow_empty && c.tokens[0].kind == Kind.End {
         fail Problem { at: c.tokens[0].at, reason: "expected an expression" }
     }
-    let _ = sequence(mut c, 0)?
-    let last = c.tokens[c.here]
-    if last.kind != Kind.End { fail Problem { at: last.at, reason: "unexpected input after expression" } }
+    let _ = module_body(mut c, 0)?
     c.code
 }
 

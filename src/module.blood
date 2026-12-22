@@ -1,6 +1,6 @@
 namespace spruce
 
-struct Import { name: str, alias: str, at: u64 }
+struct Import { name: str, alias: str, at: u64, alias_at: u64 }
 
 struct Module {
     name: str
@@ -37,7 +37,7 @@ fn module_source(name: str, source: str, start: u64) -> Module fails { Problem }
         }
         check_binding(c, alias, 0)?
         require_symbol(mut c, ";")?
-        links.push(Import { name: target.text, alias: alias.text, at: target.at })
+        links.push(Import { name: target.text, alias: alias.text, at: target.at, alias_at: alias.at })
         c.names.push(Local { name: alias.text, writable: false })
     }
     for i in c.here..c.tokens.len() {
@@ -98,6 +98,13 @@ fn module_order(files: [Module]) -> Vec<u64> fails { Problem } {
     work.order
 }
 
+fn module_body(mut c: Compiler, base: u64) -> u64 fails { Problem } {
+    let _ = sequence_in(mut c, base, 0)?
+    let last = c.tokens[c.here]
+    if last.kind != Kind.End { fail Problem { at: last.at, reason: "unexpected input after expression" } }
+    last.at
+}
+
 fn link_modules(files: [Module]) -> Vec<Instruction> fails { Problem } {
     let order = module_order(files)?
     let code: Vec<Instruction> = []
@@ -114,10 +121,8 @@ fn link_modules(files: [Module]) -> Vec<Instruction> fails { Problem } {
             c.code.push(Instruction { op: .Bind, at: link.at })
             c.names.push(Local { name: link.alias, writable: false })
         }
-        let _ = sequence_in(mut c, pos, 0)?
-        let last = c.tokens[c.here]
-        if last.kind != Kind.End { fail Problem { at: last.at, reason: "unexpected input after expression" } }
-        if pos + 1 < order.len() { c.code.push(Instruction { op: .Bind, at: last.at }) }
+        let end = module_body(mut c, pos)?
+        if pos + 1 < order.len() { c.code.push(Instruction { op: .Bind, at: end }) }
         code = c.code
     }
     code

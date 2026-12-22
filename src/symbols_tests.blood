@@ -1,0 +1,38 @@
+namespace spruce
+
+test "name index distinguishes captures, writes, initializers and shadowing" {
+    let source = "var x=0; fn f(){x=x+1; let x=x; x} [x,f()]"
+    let marks = index_names(source)?
+    assert marks.len() == 9
+    assert marks[0].role == .Variable
+    assert marks[1].role == .Function
+    assert marks[2].role == .Write
+    assert marks[2].binding == 0
+    assert marks[3].role == .Read
+    assert marks[4].role == .Constant
+    assert marks[5].binding == 0
+    assert marks[6].binding == 4
+    assert marks[7].binding == 0
+    assert marks[8].binding == 1
+}
+
+test "recursive calls, builtins and parameters have distinct definitions" {
+    let marks = index_names("fn f(n){ if n==0 {return len([]);} f(n-1) } f(4)")?
+    assert marks[1].role == .Parameter
+    assert marks[2].binding == 1
+    assert marks[3].role == .Builtin
+    assert marks[4].binding == 0
+    assert marks[5].binding == 1
+    assert marks[6].binding == 0
+}
+
+test "index unresolved sibling imports locally without evaluating top-level calls" {
+    let marks = index_names("import trips as t; import b; for t in t {print t;} b(1/0)")?
+    assert marks[0].role == .Alias
+    assert marks[0].at == 16
+    assert marks[1].role == .Import
+    assert marks[2].role == .Iterator
+    assert marks[3].binding == 0
+    assert marks[4].binding == 2
+    assert marks[5].binding == 1
+}

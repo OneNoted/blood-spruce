@@ -19,6 +19,7 @@ fn for_loop(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
     c.here += 1
     let token = c.tokens[c.here]
     check_binding(c, token, c.names.len())?
+    let local = define_local(mut c, token, .Iterator)
     c.here += 1
     if !word(c.tokens[c.here], "in") {
         fail Problem { at: c.tokens[c.here].at, reason: "expected 'in'" }
@@ -27,7 +28,7 @@ fn for_loop(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
     expression(mut c, 0, depth)?
     let start = c.code.len()
     c.code.push(Instruction { op: .BeginFor { end: 0 }, at })
-    c.names.push(Local { name: token.text, writable: false })
+    c.names.push(local)
     c.loops += 1
     let _ = block(mut c, depth)?
     c.loops -= 1

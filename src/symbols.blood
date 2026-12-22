@@ -1,0 +1,33 @@
+namespace spruce
+
+@derive(Copy, Eq)
+enum Role { Constant, Variable, Function, Parameter, Iterator, Alias, Import, Builtin, Read, Write }
+
+struct Occurrence { name: str, at: u64, role: Role, binding: u64 }
+
+fn define_local(mut c: Compiler, token: Token, role: Role) -> Local {
+    let binding = c.marks.len()
+    if c.indexing {
+        c.marks.push(Occurrence { name: token.text, at: token.at, role, binding })
+    }
+    Local { name: token.text, writable: role == .Variable, binding }
+}
+
+fn reference(mut c: Compiler, token: Token, slot: u64, role: Role) {
+    if !c.indexing { return }
+    let binding = c.names[slot].binding
+    c.marks.push(Occurrence { name: token.text, at: token.at, role, binding })
+}
+
+fn index_names(source: str) -> Vec<Occurrence> fails { Problem } {
+    let file = module_source("buffer", source, 0)?
+    let c = Compiler { tokens: file.tokens, here: file.body, indexing: true }
+    for link in file.links {
+        let role: Role = if link.at == link.alias_at { .Import } else { .Alias }
+        let alias = Token { kind: .Word, text: link.alias, at: link.alias_at }
+        let local = define_local(mut c, alias, role)
+        c.names.push(local)
+    }
+    let _ = module_body(mut c, 0)?
+    c.marks
+}
