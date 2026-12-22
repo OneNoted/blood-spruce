@@ -9,7 +9,7 @@ fn word(token: Token, text: str) -> bool {
 fn name_token(token: Token) -> bool {
     if token.kind != Kind.Word { return false }
     match token.text {
-        "true" | "false" | "nil" | "fn" | "return" | "let" | "var" | "if" | "else" | "print" | "while" | "break" | "continue" => false,
+        "true" | "false" | "nil" | "fn" | "return" | "let" | "var" | "if" | "else" | "print" | "while" | "for" | "in" | "break" | "continue" => false,
         _ => true,
     }
 }
@@ -68,6 +68,8 @@ fn sequence(mut c: Compiler, depth: u64) fails { Problem } {
             function_declaration(mut c, base, depth + 1)?
         } else if name_token(token) && symbol(c.tokens[c.here + 1], "=") {
             assignment(mut c, token, depth)?
+        } else if word(token, "for") {
+            for_loop(mut c, at, depth + 1)?
         } else if word(token, "while") {
             while_loop(mut c, at, depth + 1)?
         } else if word(token, "continue") || word(token, "break") {

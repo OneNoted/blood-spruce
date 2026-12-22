@@ -19,6 +19,7 @@ enum Op {
     Branch { when: bool, target: u64 },
     Jump { target: u64 },
     BeginLoop { start: u64, end: u64 },
+    BeginFor { end: u64 },
     EndLoop { again: bool },
     SkipFalse { target: u64 },
     CheckFlag,
@@ -43,7 +44,7 @@ fn integer(value: Value, at: u64) -> i64 fails { Problem } {
 
 struct CallFrame { meter: u64, name: str, at: u64, resume: u64, height: u64, base: u64, loops: u64 }
 
-struct LoopFrame { start: u64, end: u64, height: u64, base: u64 }
+struct LoopFrame { start: u64, end: u64, height: u64, base: u64, cursor: Option<Cursor> = .None }
 
 struct Report { value: Value, output: str, steps: u64 }
 
@@ -183,6 +184,15 @@ fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>, mut pro
                     stack.push(value)
                 }
             },
+            .BeginFor { end } => {
+                if end <= pc || end > code.len() { fail Problem { at, reason: "invalid loop" } }
+                let items = list_items(pop(mut stack, at)?, at)?
+                let frame = LoopFrame {
+                    start: pc, end, height: stack.len(), base: locals.len(),
+                    cursor: .Some { value: Cursor { items } }
+                }
+                pc = advance(frame, mut loops, mut locals)
+            },
             .BeginLoop { start, end } => {
                 if start >= pc || end <= pc || end > code.len() { fail Problem { at, reason: "invalid loop" } }
                 loops.push(LoopFrame { start, end, height: stack.len(), base: locals.len() })
@@ -194,7 +204,7 @@ fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>, mut pro
                 }
                 while stack.len() > frame.height { let _ = stack.pop() }
                 while locals.len() > frame.base { let _ = locals.pop() }
-                pc = if again { frame.start } else { frame.end }
+                pc = if again { advance(frame, mut loops, mut locals) } else { frame.end }
             },
             .Jump { target } | .SkipFalse { target } => {
                 if target > code.len() { fail Problem { at, reason: "invalid jump" } }

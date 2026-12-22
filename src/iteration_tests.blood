@@ -1,0 +1,21 @@
+namespace spruce
+
+test "for evaluates its iterable once and skips empty lists" {
+    let source = "var i = 0; fn items() { i = i+1; [2,3,5] } var n = 0; for x in items() { n = n+x; } for x in [] { n = 0; }"
+    assert eval("$source [n,i]")? == "[10, 1]"
+}
+
+test "nested for loops unwind through break and continue" {
+    let source = "var a = []; for x in [1,2] { for y in [0,1,2,3] { if y == 0 { continue; } else {}; if y == 3 { break; } else {}; a = append(a,x*10+y); } }"
+    assert eval("$source a")? == "[11, 12, 21, 22]"
+    assert eval("fn first(a) { for x in a { if x > 1 { return x; } else {}; } } first([1,4,9])")? == "4"
+}
+
+test "the loop binding has fresh storage for each function" {
+    let source = "var fs = []; for n in [2,4,6] { fs = append(fs,fn() { n }); }"
+    assert eval("$source fs[0]() * 100 + fs[1]() * 10 + fs[2]()")? == "246"
+    assert (try compile("for x in [1] { x = 2; }")) is .Err
+    assert (try compile("for x in [1] {} x")) is .Err
+    assert (try compile("for x [1] {}")) is .Err
+    assert (try eval("for x in 7 {}")) is .Err
+}
