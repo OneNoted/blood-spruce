@@ -1,0 +1,72 @@
+namespace spruce
+
+fn dap_thread(request: Request) fails { InputError } {
+    if (json_int(request.args,"threadId") ?? 0) != 1 { fail InputError { why:"Unknown thread" } }
+}
+
+fn stopped_notice(debug: Debugger) -> Notice {
+    let reason = match debug.halt {
+        .Entry => "entry",
+        .Breakpoint => "breakpoint",
+        .Fault => "exception",
+        _ => "step",
+    }
+    let detail = ""
+    if debug.vm.fault is .Some { value } { detail = ",\"description\":${std.json.encode(value.reason)}" }
+    Notice { event:"stopped",body:"{\"reason\":\"$reason\",\"threadId\":1,\"allThreadsStopped\":true$detail}" }
+}
+
+fn dap_move(mut debug: Debugger, cmd: str) fails { InputError } {
+    if cmd == "stepBack" || cmd == "reverseContinue" {
+        try {
+            rewind(mut debug,cmd == "reverseContinue")?
+        } catch {
+            Problem { reason, .. } => { fail InputError { why:reason } },
+        }
+        return
+    }
+    if debug.halt == Halt.Fault { fail InputError { why:"Step back or disconnect after a fault" } }
+    let motion: Motion = match cmd {
+        "stepIn" => .Into,
+        "next" => .Over,
+        "stepOut" => .Out,
+        "continue" => .Go,
+        _ => { fail InputError { why:"Unsupported request: $cmd" } },
+    }
+    let _ = proceed(mut debug,motion)
+}
+
+fn dap_resume(mut adapter: Adapter, request: Request) -> Reply fails { InputError } {
+    let state = adapter.current ?? { fail InputError { why:"No program" } }
+    let cmd = request.command
+    let before = state.debug.vm.output.len()
+    if cmd == "configurationDone" {
+        if adapter.phase != DebugPhase.Configuring { fail InputError { why:"Session already configured" } }
+        if state.debug.halt == Halt.Entry && !adapter.stop_on_entry {
+            if state.debug.breaks[state.debug.vm.pc] { state.debug.halt = .Breakpoint }
+            else { let _ = proceed(mut state.debug,.Go) }
+        }
+    } else {
+        if adapter.phase != DebugPhase.Stopped { fail InputError { why:"Program is not stopped" } }
+        dap_thread(request)?
+        dap_move(mut state.debug,cmd)?
+    }
+    let reply = Reply {}
+    if cmd == "continue" { reply.body = "{\"allThreadsContinued\":true}" }
+    let output = state.debug.vm.output
+    if output.len() > before {
+        let text = std.json.encode(output[before..])
+        reply.notices.push(Notice { event:"output", body:"{\"category\":\"stdout\",\"output\":$text}" })
+    }
+    if state.debug.halt == Halt.Exit {
+        reply.notices.push(Notice { event:"exited",body:"{\"exitCode\":0}" })
+        reply.notices.push(Notice { event:"terminated" })
+        adapter.phase = .Finished
+        adapter.current = .None
+    } else {
+        reply.notices.push(stopped_notice(state.debug))
+        adapter.phase = .Stopped
+        adapter.current = .Some { value:state }
+    }
+    reply
+}

@@ -62,7 +62,7 @@ fn dap_initialize(mut adapter: Adapter, args: std.json.Value) -> Reply fails { I
     adapter.lines = if lines { 1 } else { 0 }
     adapter.columns = if columns { 1 } else { 0 }
     adapter.phase = .Ready
-    Reply { body:"{\"supportsConfigurationDoneRequest\":true,\"supportsTerminateRequest\":true}" }
+    Reply { body:"{\"supportsConfigurationDoneRequest\":true,\"supportsTerminateRequest\":true,\"supportsStepBack\":true}" }
 }
 
 fn dap_launch(mut adapter: Adapter, args: std.json.Value) -> Reply needs { std.sys.Fs } fails { InputError } {
@@ -96,5 +96,6 @@ fn dap_request(mut adapter: Adapter, request: Request) -> Reply needs { std.sys.
     if cmd == "threads" {
         return Reply { body:"{\"threads\":[{\"id\":1,\"name\":\"Spruce\"}]}" }
     }
-    fail InputError { why:"Unsupported request: $cmd" }
+    if cmd == "setExceptionBreakpoints" { return Reply {} }
+    dap_resume(mut adapter,request)?
 }
