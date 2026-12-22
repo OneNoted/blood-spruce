@@ -76,6 +76,22 @@ fn replacement_text(params: std.json.Value) -> Option<str> {
     .None
 }
 
+fn limit_diagnostic(uri: str, version: i64, message: str) -> str {
+    let origin = Point { line:0, character:0 }
+    let range = Span { start:origin, end:origin }
+    publish_diagnostics(uri,version,[Diagnostic { range, message }])
+}
+
+fn check_source_budget(server: Server, uri: str, bytes: u64) -> str {
+    if bytes > TEXT_LIMIT { return "source exceeds 1 MiB" }
+    let total = bytes
+    for other in server.documents {
+        if other.uri != uri { total += other.source.len() }
+    }
+    if total > server.byte_limit { return "language server source budget exceeded" }
+    ""
+}
+
 fn synchronize(mut server: Server, method: str, params: std.json.Value) -> str {
     let item = json_field(params,"textDocument")
     let uri = json_string(item,"uri") ?? { return "" }
@@ -94,9 +110,19 @@ fn synchronize(mut server: Server, method: str, params: std.json.Value) -> str {
         if version <= server.documents[index].version { return "" }
         source = replacement_text(params) ?? { return "" }
     } else { return "" }
-    let doc = Document { uri, version, source, map: text_map(if source.len() <= TEXT_LIMIT { source } else { "" }) }
-    let diagnostics = analyze(mut doc)
+    if existing is .None && server.documents.len() >= server.doc_limit {
+        return limit_diagnostic(uri,version,"open document limit reached")
+    }
+    let problem = check_source_budget(server,uri,source.len())
+    if problem != "" { source = "" }
+    let doc = Document { uri, version, source, map: text_map(source) }
+    let response = if problem != "" {
+        limit_diagnostic(uri,version,problem)
+    } else {
+        let diagnostics = analyze(mut doc)
+        publish_diagnostics(uri,version,diagnostics)
+    }
     if existing is .Some { value } { server.documents[value] = doc }
     else { server.documents.push(doc) }
-    publish_diagnostics(uri,version,diagnostics)
+    response
 }

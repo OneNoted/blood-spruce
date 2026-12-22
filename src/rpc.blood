@@ -3,7 +3,12 @@ namespace spruce
 @derive(Copy, Eq)
 enum Phase { Fresh, Running, Closing, Done, Aborted }
 
-struct Server { phase: Phase = .Fresh, documents: Vec<Document> = [] }
+struct Server {
+    phase: Phase = .Fresh
+    documents: Vec<Document> = []
+    doc_limit: u64 = MODULE_LIMIT
+    byte_limit: u64 = 8 * TEXT_LIMIT
+}
 
 fn rpc_error(id: str, code: i64, reason: str) -> str {
     let message = std.json.encode(reason)

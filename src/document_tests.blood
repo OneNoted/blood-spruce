@@ -38,3 +38,33 @@ test "a full replacement has a text field and no range" {
     let params = std.json.decode<std.json.Value>("{\"contentChanges\":[{\"text\":\"let x=2; x/0\"}]}")?
     assert replacement_text(params) == (Option.Some { value:"let x=2; x/0" })
 }
+
+test "a rejected replacement releases stale names and recovers on the next change" {
+    let server = running_server()
+    server.byte_limit = 16
+    let _ = open_text(mut server,"let x=2; x")
+    assert server.documents[0].marks.len() == 2
+    assert change_text(mut server,"let large=1; large",2).contains("source budget")
+    assert server.documents[0].version == 2
+    assert server.documents[0].marks.len() == 0
+    assert server.documents[0].source.len() == 0
+    assert change_text(mut server,"let x=2; x",3).contains("\"diagnostics\":[]")
+    assert server.documents[0].marks.len() == 2
+    assert change_text(mut server,"let x=3; x",4).contains("\"diagnostics\":[]")
+}
+
+test "multiple documents share a budget and closing a buffer returns its capacity" {
+    let server = running_server()
+    server.byte_limit = 13
+    server.doc_limit = 2
+    let _ = open_text(mut server,"let x=2; x")
+    let second = std.json.decode<std.json.Value>("{\"textDocument\":{\"uri\":\"b\",\"text\":\"true\",\"version\":1}}")?
+    assert synchronize(mut server,"textDocument/didOpen",second).contains("source budget")
+    let third = std.json.decode<std.json.Value>("{\"textDocument\":{\"uri\":\"c\",\"text\":\"2\",\"version\":1}}")?
+    assert synchronize(mut server,"textDocument/didOpen",third).contains("open document limit")
+    assert server.documents.len() == 2
+    let first = std.json.decode<std.json.Value>("{\"textDocument\":{\"uri\":\"untitled:script\"}}")?
+    let _ = synchronize(mut server,"textDocument/didClose",first)
+    assert synchronize(mut server,"textDocument/didOpen",second).contains("\"diagnostics\":[]")
+    assert server.documents[0].source == "true"
+}
