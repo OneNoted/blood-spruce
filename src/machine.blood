@@ -70,187 +70,204 @@ fn limited(code: [Instruction], budget: u64) -> Report fails { Problem } {
     run_profiled(code, budget, mut profile)?
 }
 
+struct Machine {
+    pc: u64 = 0
+    steps: u64 = 0
+    output: str = ""
+    stack: Vec<Value> = []
+    locals: Vec<Slot> = []
+    cells: Vec<Value> = []
+    base_slot: u64 = 0
+    loops: Vec<LoopFrame> = []
+    calls: Vec<CallFrame> = []
+    fault: Option<Problem> = .None
+}
+
 fn run_profiled(code: [Instruction], budget: u64, mut profile: Profile) -> Report fails { Problem } {
-    let frames: Vec<CallFrame> = []
+    let vm = Machine {}
+    if !advance_to(code,mut vm,mut profile,budget)? {
+        fail Problem { at:code[vm.pc].at, reason:"instruction limit reached", frames:vm.calls }
+    }
+    Report { value:vm.stack[0], output:vm.output, steps:vm.steps }
+}
+
+fn advance_to(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: u64) -> bool fails { Problem } {
+    if vm.fault is .Some { value } { fail value }
     try {
-        dispatch(code, budget, mut frames, mut profile)?
+        dispatch(code,mut vm,mut profile,stop)?
     } catch {
-        Problem { at, reason, .. } => { fail Problem { at, reason, frames } },
+        Problem { at, reason, .. } => {
+            let value = Problem { at, reason, frames:vm.calls }
+            vm.fault = .Some { value }
+            fail value
+        },
     }
 }
 
-fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>, mut profile: Profile) -> Report fails { Problem } {
+fn dispatch(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: u64) -> bool fails { Problem } {
     let metered = profile.rows.len() != 0
-    let steps: u64 = 0
-    let output = ""
-    let stack: Vec<Value> = []
-    let locals: Vec<Slot> = []
-    let cells: Vec<Value> = []
-    let loops: Vec<LoopFrame> = []
-    let base_slot: u64 = 0
-    let pc: u64 = 0
-    while pc < code.len() {
-        let instruction = code[pc]
-        pc += 1
+    while vm.pc < code.len() {
+        if vm.steps >= stop { return false }
+        let instruction = code[vm.pc]
+        vm.pc += 1
         let at = instruction.at
-        if steps == budget { fail Problem { at, reason: "instruction limit reached" } }
-        steps += 1
+        vm.steps += 1
         if metered { profile.rows[profile.current].steps += 1 }
         match instruction.op {
-            .Constant { value } => stack.push(value),
+            .Constant { value } => vm.stack.push(value),
             .Function { name, arity, end, plan } => {
-                if end <= pc || end > code.len() || !(code[end - 1].op is .Return) {
+                if end <= vm.pc || end > code.len() || !(code[end - 1].op is .Return) {
                     fail Problem { at, reason: "invalid function boundary" }
                 }
-                let captured = close_over(plan, base_slot, mut locals, mut cells, at)?
-                stack.push(Value.Function { name, arity, entry: pc, id: steps, width: plan.width, captured })
-                pc = end
+                let captured = close_over(plan, vm.base_slot, mut vm.locals, mut vm.cells, at)?
+                vm.stack.push(Value.Function { name, arity, entry: vm.pc, id: vm.steps, width: plan.width, captured })
+                vm.pc = end
             },
             .Call { argc } => {
-                if argc >= stack.len() { fail Problem { at, reason: "missing function operand" } }
-                let height = stack.len() - argc - 1
-                let target = stack[height]
+                if argc >= vm.stack.len() { fail Problem { at, reason: "missing function operand" } }
+                let height = vm.stack.len() - argc - 1
+                let target = vm.stack[height]
                 if target is .Function { name, arity, entry, width, captured, .. } {
-                    if calls.len() == 256 { fail Problem { at, reason: "call limit reached" } }
+                    if vm.calls.len() == 256 { fail Problem { at, reason: "call limit reached" } }
                     check_arity(name, arity, argc, at)?
                     if entry >= code.len() { fail Problem { at, reason: "invalid function entry" } }
-                    calls.push(CallFrame { meter: profile.current, name, at, resume: pc, height, base: base_slot, loops: loops.len() })
-                    if metered { enter_call(mut profile, name, code[entry - 1].at, calls.len()) }
-                    base_slot = locals.len()
-                    for i in 0..width { locals.push(Slot.Direct { value: .Nil }) }
+                    vm.calls.push(CallFrame { meter: profile.current, name, at, resume: vm.pc, height, base: vm.base_slot, loops: vm.loops.len() })
+                    if metered { enter_call(mut profile, name, code[entry - 1].at, vm.calls.len()) }
+                    vm.base_slot = vm.locals.len()
+                    for i in 0..width { vm.locals.push(Slot.Direct { value: .Nil }) }
                     for capture in captured {
-                        locals[base_slot + capture.slot] = .Shared { cell: capture.cell }
+                        vm.locals[vm.base_slot + capture.slot] = .Shared { cell: capture.cell }
                     }
-                    for i in height..stack.len() { locals.push(Slot.Direct { value: stack[i] }) }
-                    while stack.len() > height { let _ = stack.pop() }
-                    pc = entry
+                    for i in height..vm.stack.len() { vm.locals.push(Slot.Direct { value: vm.stack[i] }) }
+                    while vm.stack.len() > height { let _ = vm.stack.pop() }
+                    vm.pc = entry
                 } else if target is .Builtin { name } {
-                    let result = invoke_builtin(name, stack[height + 1..], at)?
-                    while stack.len() > height { let _ = stack.pop() }
-                    stack.push(result)
+                    let result = invoke_builtin(name, vm.stack[height + 1..], at)?
+                    while vm.stack.len() > height { let _ = vm.stack.pop() }
+                    vm.stack.push(result)
                 } else {
                     fail Problem { at, reason: "expected a function" }
                 }
             },
             .Return => {
-                let frame = calls.pop() ?? { fail Problem { at, reason: "return outside a function" } }
-                let value = pop(mut stack, at)?
-                if stack.len() < frame.height || loops.len() < frame.loops || locals.len() < base_slot {
+                let frame = vm.calls.pop() ?? { fail Problem { at, reason: "return outside a function" } }
+                let value = pop(mut vm.stack, at)?
+                if vm.stack.len() < frame.height || vm.loops.len() < frame.loops || vm.locals.len() < vm.base_slot {
                     fail Problem { at, reason: "unbalanced return" }
                 }
-                while stack.len() > frame.height { let _ = stack.pop() }
-                while loops.len() > frame.loops { let _ = loops.pop() }
-                while locals.len() > base_slot { let _ = locals.pop() }
-                stack.push(value)
+                while vm.stack.len() > frame.height { let _ = vm.stack.pop() }
+                while vm.loops.len() > frame.loops { let _ = vm.loops.pop() }
+                while vm.locals.len() > vm.base_slot { let _ = vm.locals.pop() }
+                vm.stack.push(value)
                 profile.current = frame.meter
-                base_slot = frame.base
-                pc = frame.resume
+                vm.base_slot = frame.base
+                vm.pc = frame.resume
             },
-            .Slice { start, end } => slice_stack(mut stack, start, end, at)?,
+            .Slice { start, end } => slice_stack(mut vm.stack, start, end, at)?,
             .Index => {
-                let index = pop(mut stack, at)?
-                let value = pop(mut stack, at)?
-                stack.push(element(value, index, at)?)
+                let index = pop(mut vm.stack, at)?
+                let value = pop(mut vm.stack, at)?
+                vm.stack.push(element(value, index, at)?)
             },
             .Dict { count } => {
-                let value = collect_fields(mut stack, count, at)?
-                stack.push(value)
+                let value = collect_fields(mut vm.stack, count, at)?
+                vm.stack.push(value)
             },
             .List { count } => {
-                if count > stack.len() { fail Problem { at, reason: "missing list items" } }
-                let start = stack.len() - count
+                if count > vm.stack.len() { fail Problem { at, reason: "missing list items" } }
+                let start = vm.stack.len() - count
                 let items: Vec<Value> = []
-                for i in start..stack.len() { items.push(stack[i]) }
-                while stack.len() > start { let _ = stack.pop() }
-                stack.push(list_value(items, at)?)
+                for i in start..vm.stack.len() { items.push(vm.stack[i]) }
+                while vm.stack.len() > start { let _ = vm.stack.pop() }
+                vm.stack.push(list_value(items, at)?)
             },
-            .Print => print_line(mut output, display(pop(mut stack, at)?), at)?,
-            .Discard => { let _ = pop(mut stack, at)? },
-            .Bind => locals.push(Slot.Direct { value: pop(mut stack, at)? }),
+            .Print => print_line(mut vm.output, display(pop(mut vm.stack, at)?), at)?,
+            .Discard => { let _ = pop(mut vm.stack, at)? },
+            .Bind => vm.locals.push(Slot.Direct { value: pop(mut vm.stack, at)? }),
             .Release { base } => {
-                let base = base_slot + base
-                if base > locals.len() { fail Problem { at, reason: "invalid scope" } }
-                while locals.len() > base { let _ = locals.pop() }
+                let base = vm.base_slot + base
+                if base > vm.locals.len() { fail Problem { at, reason: "invalid scope" } }
+                while vm.locals.len() > base { let _ = vm.locals.pop() }
             },
             .Load { slot } | .Store { slot } => {
-                let slot = base_slot + slot
-                if slot >= locals.len() { fail Problem { at, reason: "invalid local slot" } }
+                let slot = vm.base_slot + slot
+                if slot >= vm.locals.len() { fail Problem { at, reason: "invalid local slot" } }
                 if instruction.op is .Store { .. } {
-                    let value = pop(mut stack, at)?
-                    match locals[slot] {
-                        .Direct { .. } => locals[slot] = .Direct { value },
-                        .Shared { cell } => cells[cell] = value,
+                    let value = pop(mut vm.stack, at)?
+                    match vm.locals[slot] {
+                        .Direct { .. } => vm.locals[slot] = .Direct { value },
+                        .Shared { cell } => vm.cells[cell] = value,
                     }
                 } else {
-                    let value = match locals[slot] {
+                    let value = match vm.locals[slot] {
                         .Direct { value } => value,
-                        .Shared { cell } => cells[cell],
+                        .Shared { cell } => vm.cells[cell],
                     }
-                    stack.push(value)
+                    vm.stack.push(value)
                 }
             },
             .BeginFor { end } => {
-                if end <= pc || end > code.len() { fail Problem { at, reason: "invalid loop" } }
-                let cursor = iterator(pop(mut stack, at)?, at)?
+                if end <= vm.pc || end > code.len() { fail Problem { at, reason: "invalid loop" } }
+                let cursor = iterator(pop(mut vm.stack, at)?, at)?
                 let frame = LoopFrame {
-                    start: pc, end, height: stack.len(), base: locals.len(),
+                    start: vm.pc, end, height: vm.stack.len(), base: vm.locals.len(),
                     cursor: .Some { value: cursor }
                 }
-                pc = advance(frame, mut loops, mut locals)
+                vm.pc = advance(frame, mut vm.loops, mut vm.locals)
             },
             .BeginLoop { start, end } => {
-                if start >= pc || end <= pc || end > code.len() { fail Problem { at, reason: "invalid loop" } }
-                loops.push(LoopFrame { start, end, height: stack.len(), base: locals.len() })
+                if start >= vm.pc || end <= vm.pc || end > code.len() { fail Problem { at, reason: "invalid loop" } }
+                vm.loops.push(LoopFrame { start, end, height: vm.stack.len(), base: vm.locals.len() })
             },
             .EndLoop { again } => {
-                let frame = loops.pop() ?? { fail Problem { at, reason: "missing loop" } }
-                if frame.height > stack.len() || frame.base > locals.len() {
+                let frame = vm.loops.pop() ?? { fail Problem { at, reason: "missing loop" } }
+                if frame.height > vm.stack.len() || frame.base > vm.locals.len() {
                     fail Problem { at, reason: "unbalanced loop" }
                 }
-                while stack.len() > frame.height { let _ = stack.pop() }
-                while locals.len() > frame.base { let _ = locals.pop() }
-                pc = if again { advance(frame, mut loops, mut locals) } else { frame.end }
+                while vm.stack.len() > frame.height { let _ = vm.stack.pop() }
+                while vm.locals.len() > frame.base { let _ = vm.locals.pop() }
+                vm.pc = if again { advance(frame, mut vm.loops, mut vm.locals) } else { frame.end }
             },
             .Jump { target } | .SkipFalse { target } => {
                 if target > code.len() { fail Problem { at, reason: "invalid jump" } }
-                if instruction.op is .Jump { .. } || !boolean(pop(mut stack, at)?, at)? { pc = target }
+                if instruction.op is .Jump { .. } || !boolean(pop(mut vm.stack, at)?, at)? { vm.pc = target }
             },
             .Branch { when, target } => {
-                let on = boolean(pop(mut stack, at)?, at)?
+                let on = boolean(pop(mut vm.stack, at)?, at)?
                 if on == when {
-                    if target <= pc || target > code.len() {
+                    if target <= vm.pc || target > code.len() {
                         fail Problem { at, reason: "invalid branch target" }
                     }
-                    stack.push(Value.Flag { on })
-                    pc = target
+                    vm.stack.push(Value.Flag { on })
+                    vm.pc = target
                 }
             },
             .CheckFlag => {
-                let on = boolean(pop(mut stack, at)?, at)?
-                stack.push(Value.Flag { on })
+                let on = boolean(pop(mut vm.stack, at)?, at)?
+                vm.stack.push(Value.Flag { on })
             },
             .Not => {
-                let on = boolean(pop(mut stack, at)?, at)?
-                stack.push(Value.Flag { on: !on })
+                let on = boolean(pop(mut vm.stack, at)?, at)?
+                vm.stack.push(Value.Flag { on: !on })
             },
             .Compare { kind } => {
-                let right = pop(mut stack, at)?
-                let left = pop(mut stack, at)?
-                stack.push(Value.Flag { on: compare(kind, left, right, at)? })
+                let right = pop(mut vm.stack, at)?
+                let left = pop(mut vm.stack, at)?
+                vm.stack.push(Value.Flag { on: compare(kind, left, right, at)? })
             },
             .Negate => {
-                let n = integer(pop(mut stack, at)?, at)?
-                stack.push(Value.Integer { n: arithmetic(.Subtract, 0, n, at)? })
+                let n = integer(pop(mut vm.stack, at)?, at)?
+                vm.stack.push(Value.Integer { n: arithmetic(.Subtract, 0, n, at)? })
             },
             .Calculate { kind } => {
-                let right = pop(mut stack, at)?
-                let left = pop(mut stack, at)?
-                stack.push(calculate(kind, left, right, at)?)
+                let right = pop(mut vm.stack, at)?
+                let left = pop(mut vm.stack, at)?
+                vm.stack.push(calculate(kind, left, right, at)?)
             },
         }
     }
-    if calls.len() != 0 { fail Problem { at: 0, reason: "unfinished call" } }
-    if loops.len() != 0 { fail Problem { at: 0, reason: "unclosed loop" } }
-    if stack.len() != 1 { fail Problem { at: 0, reason: "expected exactly one result" } }
-    Report { value: stack[0], output, steps }
+    if vm.calls.len() != 0 { fail Problem { at: 0, reason: "unfinished call" } }
+    if vm.loops.len() != 0 { fail Problem { at: 0, reason: "unclosed loop" } }
+    if vm.stack.len() != 1 { fail Problem { at: 0, reason: "expected exactly one result" } }
+    true
 }

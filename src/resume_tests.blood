@@ -1,0 +1,58 @@
+namespace spruce
+
+test "advance to an instruction boundary without spending a step twice" {
+    let code = compile("4 * (2+3)")?
+    let vm = Machine {}
+    let profile = Profile {}
+    assert !advance_to(code,mut vm,mut profile,0)?
+    assert !advance_to(code,mut vm,mut profile,3)?
+    assert vm.pc == 3 && vm.steps == 3 && vm.stack.len() == 3
+    assert !advance_to(code,mut vm,mut profile,2)?
+    assert vm.pc == 3 && vm.steps == 3
+    assert advance_to(code,mut vm,mut profile,5)?
+    assert advance_to(code,mut vm,mut profile,10)?
+    assert vm.steps == 5 && vm.stack.len() == 1
+    assert display(vm.stack[0]) == "20"
+}
+
+test "all suspension intervals preserve captured mutations and loop state" {
+    let source = "fn counter(x){var n=x; fn add(k){n=n+k; n} add} let next=counter(2); for k in range(5) {print next(k);} next(1)"
+    let code = compile(source)?
+    let run = run_code(code)?
+    let measured = measure(code)?
+    for stride: u64 in 1..13 {
+        let vm = Machine {}
+        let profile = Profile { rows:[Meter { name:"<script>", at:0 }] }
+        while !advance_to(code,mut vm,mut profile,vm.steps+stride)? {
+            assert vm.steps < run.steps && vm.pc < code.len()
+        }
+        assert vm.steps == run.steps
+        assert vm.stack[0] == run.value
+        assert vm.output == "2\n3\n5\n8\n12\n"
+        assert vm.output == run.output
+        assert vm.loops.len() == 0 && vm.calls.len() == 0
+        assert format_profile(source,profile) == format_profile(source,measured)
+    }
+}
+
+test "a trapped call cannot be resumed past its fault" {
+    let code = compile("fn f(n){1/n} fn g(){f(0)} print 42; g()")?
+    let vm = Machine {}
+    let profile = Profile {}
+    let first = try advance_to(code,mut vm,mut profile,100)
+    assert first is .Err
+    let at = vm.steps
+    for target: u64 in 100..103 {
+        let reason = try {
+            let _ = advance_to(code,mut vm,mut profile,target)?
+            "resumed"
+        } catch {
+            Problem { reason, frames, .. } => {
+                assert frames.len() == 2 && frames[0].name == "g" && frames[1].name == "f"
+                reason
+            },
+        }
+        assert reason.contains("zero")
+        assert vm.steps == at && vm.output == "42\n"
+    }
+}
