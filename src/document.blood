@@ -6,6 +6,7 @@ struct Document {
     source: str
     map: TextMap
     marks: Vec<Occurrence> = []
+    links: Vec<Import> = []
     unbound: Option<Unbound> = .None
 }
 
@@ -57,7 +58,9 @@ fn publish_diagnostics(uri: str, version: i64, diagnostics: Vec<Diagnostic>) -> 
 
 fn analyze(mut doc: Document) -> Vec<Diagnostic> {
     try {
-        doc.marks = index_names(doc.source)?
+        let file = module_source("buffer",doc.source,0)?
+        doc.links = file.links
+        doc.marks = module_names(file)?
         []
     } catch {
         Problem { at, reason, unbound, .. } => {

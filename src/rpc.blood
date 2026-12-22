@@ -43,7 +43,7 @@ fn request_id(obj: std.json.Value) -> Option<str> {
 }
 
 fn capabilities() -> str {
-    "{\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":1,\"definitionProvider\":true,\"hoverProvider\":true,\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]},\"completionProvider\":{},\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]},\"documentSymbolProvider\":true,\"referencesProvider\":true,\"documentHighlightProvider\":true,\"renameProvider\":{\"prepareProvider\":true}},\"serverInfo\":{\"name\":\"Spruce\"}}"
+    "{\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":1,\"definitionProvider\":true,\"documentLinkProvider\":{},\"hoverProvider\":true,\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]},\"completionProvider\":{},\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]},\"documentSymbolProvider\":true,\"referencesProvider\":true,\"documentHighlightProvider\":true,\"renameProvider\":{\"prepareProvider\":true}},\"serverInfo\":{\"name\":\"Spruce\"}}"
 }
 
 fn rpc(mut server: Server, message: str) -> str {

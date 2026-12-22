@@ -228,7 +228,39 @@ def navigation():
     print("Applied 32 independent renames with CRLF, emoji, captures and shadowing")
 
 
+def import_links():
+    with session() as client:
+        caps = client.call("initialize", {"capabilities": {}})["capabilities"]
+        assert "documentLinkProvider" in caps
+        folder = "file:///route%20one/"
+        uri = folder + "main.spr"
+        params = {"textDocument": {"uri": uri}}
+        modules = ["fare", "calendar", "lines"]
+        source = "import fare; import calendar as dates; import lines; dates"
+        assert open_doc(client, source, uri) == []
+        assert client.call("textDocument/documentLink", params) == []
+        for name in reversed(modules):
+            assert open_doc(client, "42", folder + name + ".spr") == []
+        links = client.call("textDocument/documentLink", params)
+        assert [x["target"] for x in links] == [folder + m + ".spr" for m in modules]
+        for module, link in zip(modules, links, strict=True):
+            start, end = [
+                offset(link["range"][key], source) for key in ["start", "end"]
+            ]
+            assert source[start:end] == module
+            out = client.call(
+                "textDocument/definition",
+                {**params, "position": link["range"]["start"]},
+            )
+            assert out["uri"] == link["target"]
+        notify(client, "Close", {"uri": links[1]["target"]})
+        assert diagnosis(client, links[1]["target"], 1) == []
+        assert client.call("textDocument/documentLink", params) == links[::2]
+    print("Three module links tracked open siblings as the workspace changed")
+
+
 if __name__ == "__main__":
     lifecycle()
     diagnostics()
     navigation()
+    import_links()

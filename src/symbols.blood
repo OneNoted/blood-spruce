@@ -31,7 +31,11 @@ fn buffer_compiler(file: Module) -> Compiler {
 }
 
 fn index_names(source: str) -> Vec<Occurrence> fails { Problem } {
-    let c = buffer_compiler(module_source("buffer",source,0)?)
+    module_names(module_source("buffer",source,0)?)
+}
+
+fn module_names(file: Module) -> Vec<Occurrence> fails { Problem } {
+    let c = buffer_compiler(file)
     let _ = module_body(mut c, 0)?
     c.marks
 }
