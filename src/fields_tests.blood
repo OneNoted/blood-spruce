@@ -20,3 +20,20 @@ test "bad fields and oversized joins fail at the call site" {
     assert message("join([],true)").contains("expected text")
     assert message("var pad = \"x\"; for i in range(19) { pad = pad+pad; } join([\"\", \"\", \"\"],pad+\"y\")").contains("1 MiB")
 }
+
+test "numeric fields parse at both signed boundaries" {
+    assert eval("int(\"-9223372036854775808\") + int(\"+9223372036854775807\")")? == "-1"
+    assert eval("let n = -9223372036854775807-1; int(str(n)) == n")? == "true"
+    assert eval("var sum = 0; for x in split(\"-017/+2/50/-0\", \"/\") { sum = sum + int(x); } sum")? == "35"
+    assert eval("int(\"0000000000000000000000001\")")? == "1"
+}
+
+test "integers have no implicit trimming or partial prefix parse" {
+    for s in ["", "+", "-", "-+2", " 03", "0 ", "98a", "３", "0x12", "9.0"] {
+        assert message("int(\"$s\")").contains("expected decimal")
+    }
+    assert message("int(1)").contains("expected text")
+    assert message("int(\"-9223372036854775809\")").contains("out of range")
+    assert message("int(\"9223372036854775808\")").contains("out of range")
+    assert message("9223372036854775808").contains("integer literal out of range")
+}

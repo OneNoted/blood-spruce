@@ -24,13 +24,21 @@ fn display(value: Value) -> str {
 }
 
 fn decimal(text: str, at: u64) -> i64 fails { Problem } {
+    let invalid = Problem { at, reason: "expected decimal digits" }
+    let overflow = Problem { at, reason: "integer literal out of range" }
+    if text.len() == 0 { fail invalid }
+    let negative = text.byte(0) == '-'
+    let start: u64 = if negative || text.byte(0) == '+' { 1 } else { 0 }
+    if start == text.len() { fail invalid }
     let n: i64 = 0
-    for i: u64 in 0..text.len() {
-        let digit = (text.byte(i) - '0').to_i64()
-        if n > (9223372036854775807i64 - digit) / 10 {
-            fail Problem { at, reason: "integer literal out of range" }
-        }
-        n = n * 10 + digit
+    for i in start..text.len() {
+        let c = text.byte(i)
+        if c < '0' || c > '9' { fail invalid }
+        let digit = (c - '0').to_i64()
+        let shifted = n.checked_mul(10) ?? { fail overflow }
+        n = shifted.checked_sub(digit) ?? { fail overflow }
     }
-    n
+    if negative { return n }
+    if n == -9223372036854775807i64 - 1 { fail overflow }
+    -n
 }
