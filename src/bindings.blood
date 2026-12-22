@@ -56,8 +56,12 @@ fn assignment(mut c: Compiler, token: Token, depth: u64) fails { Problem } {
 }
 
 fn sequence(mut c: Compiler, depth: u64) -> bool fails { Problem } {
-    let has_value = false
     let base = c.names.len()
+    sequence_in(mut c, base, depth)?
+}
+
+fn sequence_in(mut c: Compiler, base: u64, depth: u64) -> bool fails { Problem } {
+    let has_value = false
     loop {
         let token = c.tokens[c.here]
         let at = token.at

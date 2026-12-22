@@ -64,3 +64,34 @@ test "missing and ambiguous dependencies fail before running any code" {
     assert (try module_order([a,b,b])) is .Err
     assert (try module_order([])) is .Err
 }
+
+test "aliases share a closure and private cells through a diamond" {
+    let a = module_source("main", "import east; import west; import east as ferry; [east(),west(),ferry()]",0)?
+    let b = module_source("west", "import count; fn next() { count() } next",100)?
+    let c = module_source("count", "print \"ready\"; var n=0; fn next() { n=n+1; n } next",200)?
+    let d = module_source("east", "import count as next; next",300)?
+    let report = run_code(link_modules([a,b,c,d])?)?
+    assert report.output == "ready\n"
+    assert display(report.value) == "[1, 2, 3]"
+}
+
+test "module imports can only reach the exported expression" {
+    let lib = module_source("rates","let secret=25; dict {\"fare\":fn(n){n*secret}}",100)?
+    let main = module_source("main","import rates as r; r[\"fare\"](7)",0)?
+    assert display(execute(link_modules([main,lib])?)?) == "175"
+    for script in ["import rates; secret", "import rates; rates=3;", "import rates; let rates=4; rates"] {
+        let entry = module_source("bad",script,0)?
+        assert (try link_modules([entry,lib])) is .Err
+    }
+    let shadow = module_source("main","import rates; {let rates=7; rates}",0)?
+    assert display(execute(link_modules([shadow,lib])?)?) == "7"
+}
+
+test "import graph siblings have disjoint lexical scopes and no shared operand residue" {
+    let a = module_source("app","import a; import b; [a,b]",0)?
+    let b = module_source("a","let x=2; x",100)?
+    let c = module_source("b","let x=3; x",200)?
+    assert display(execute(link_modules([a,b,c])?)?) == "[2, 3]"
+    let broken = module_source("b","a + 3",200)?
+    assert (try link_modules([a,b,broken])) is .Err
+}

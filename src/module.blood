@@ -98,3 +98,28 @@ fn module_order(files: [Module]) -> Vec<u64> fails { Problem } {
     visit_module(files, 0, files[0].start, mut work)?
     work.order
 }
+
+fn link_modules(files: [Module]) -> Vec<Instruction> fails { Problem } {
+    let order = module_order(files)?
+    let code: Vec<Instruction> = []
+    for pos: u64 in 0..order.len() {
+        let file = files[order[pos]]
+        let c = Compiler { tokens: file.tokens, here: file.body, code }
+        for i: u64 in 0..pos { c.names.push(Local { name: "", writable: false }) }
+        for link in file.links {
+            if c.names.len() >= 256 { fail Problem { at: link.at, reason: "too many local bindings" } }
+            let slot: u64 = 0
+            while slot < pos && files[order[slot]].name != link.name { slot += 1 }
+            if slot == pos { fail Problem { at: link.at, reason: "uninitialized module ${link.name}" } }
+            c.code.push(Instruction { op: .Load { slot }, at: link.at })
+            c.code.push(Instruction { op: .Bind, at: link.at })
+            c.names.push(Local { name: link.alias, writable: false })
+        }
+        let _ = sequence_in(mut c, pos, 0)?
+        let last = c.tokens[c.here]
+        if last.kind != Kind.End { fail Problem { at: last.at, reason: "unexpected input after expression" } }
+        if pos + 1 < order.len() { c.code.push(Instruction { op: .Bind, at: last.at }) }
+        code = c.code
+    }
+    code
+}
