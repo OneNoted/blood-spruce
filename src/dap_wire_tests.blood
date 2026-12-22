@@ -1,0 +1,38 @@
+namespace spruce
+
+test "debug transport frames every event and ignores input after disconnect" {
+    let a = Adapter {}
+    let frames = [
+        "{\"seq\":1,\"type\":\"request\",\"command\":\"initialize\",\"arguments\":{\"adapterID\":\"spruce\"}}",
+        "{\"seq\":2,\"type\":\"request\",\"command\":\"launch\",\"arguments\":{\"program\":\"examples/ledger.spr\"}}",
+        "{\"seq\":3,\"type\":\"request\",\"command\":\"configurationDone\"}",
+        "{\"seq\":4,\"type\":\"request\",\"command\":\"disconnect\"}",
+        "broken"
+    ]
+    provide { std.sys.SystemFs } {
+        let wire = new_wire()
+        let received: Vec<str> = []
+        for output in adapter_messages(mut a,frames) {
+            for response in feed(mut wire,output.bytes())? { received.push(response) }
+        }
+        assert received.len() == 8
+        assert received[2].contains("\"event\":\"initialized\"")
+        assert received[4].contains("\"event\":\"output\"")
+        assert received[6].contains("\"event\":\"terminated\"")
+        assert received[7].contains("\"command\":\"disconnect\"")
+        assert idle(wire)
+    }
+}
+
+test "adapter envelope lengths count bytes in a Unicode diagnostic" {
+    let a = ledger_adapter()
+    let message = "{\"seq\":9,\"type\":\"request\",\"command\":\"source\",\"arguments\":{\"sourceReference\":1}}"
+    let bad = "{\"seq\":10,\"type\":\"request\",\"command\":\"🛰️\"}"
+    provide { std.sys.SystemFs } {
+        let batch = adapter_messages(mut a,[bad,message])
+        assert batch.len() == 2
+        let wire = new_wire()
+        let received = feed(mut wire,"${batch[0]}${batch[1]}".bytes())?
+        assert received.len() == 2 && received[0].contains("🛰️") && received[1].contains("opening")
+    }
+}

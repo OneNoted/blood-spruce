@@ -10,25 +10,42 @@ fn handle_messages(mut server: Server, messages: [str]) -> Vec<str> {
     output
 }
 
-fn serve() -> u8 needs { std.sys.Stdio } {
+fn adapter_messages(mut adapter: Adapter, messages: [str]) -> Vec<str> needs { std.sys.Fs } {
+    let output: Vec<str> = []
+    for message in messages {
+        if adapter.phase == DebugPhase.Closed { break }
+        for item in dap(mut adapter,message) { output.push(frame(item)) }
+    }
+    output
+}
+
+fn serve(debugging: bool) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
     let wire = new_wire()
     let server = Server {}
+    let adapter = Adapter {}
+    let service = if debugging { "debug adapter" } else { "language server" }
     try {
         loop {
             let buffer = std.bytes.Bytes.new()
             if std.sys.Stdio.read_in(mut buffer)? == 0 {
-                if !idle(wire) { std.sys.Stdio.eprintln("incomplete language server request") }
+                if debugging && idle(wire) { return 0u8 }
+                if !idle(wire) { std.sys.Stdio.eprintln("incomplete $service request") }
                 return 1u8
             }
             let messages = feed(mut wire, buffer.view_of())?
-            for response in handle_messages(mut server, messages) {
-                std.sys.Stdio.write_out(response.bytes())?
+            for message in messages {
+                let output = if debugging {
+                    adapter_messages(mut adapter,[message])
+                } else {
+                    handle_messages(mut server,[message])
+                }
+                for response in output { std.sys.Stdio.write_out(response.bytes())? }
+                if adapter.phase == DebugPhase.Closed || server.phase == Phase.Done { return 0u8 }
+                if server.phase == Phase.Aborted { return 1u8 }
             }
-            if server.phase == .Done { return 0u8 }
-            if server.phase == .Aborted { return 1u8 }
         }
     } catch {
         WireError { message } => { std.sys.Stdio.eprintln(message); 1u8 },
-        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("language server I/O failed"); 1u8 },
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("$service I/O failed"); 1u8 },
     }
 }
