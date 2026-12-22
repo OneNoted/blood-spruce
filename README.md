@@ -95,3 +95,7 @@ mise run run -- filter examples/ferry/plan.spr examples/ferry/requests.json
 ```
 
 The [ferry planner](examples/ferry/plan.spr) imports sailing and pricing functions that share a single calendar. The [module guide](docs/releases/v0.6.0.md) covers private bindings, initialization order, cycle diagnostics and early returns.
+
+## Editor
+
+Start the [language server](docs/releases/v0.7.0.md) in this checkout with `mise exec -- transfusion run -- lsp`. It can find definitions and references, show signatures, report compiler errors and check that a rename preserves lexical scope. Try `mise run editor` for the protocol checks or `mise run neovim` for a headless Neovim session.
