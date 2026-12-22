@@ -31,3 +31,30 @@ fn index_names(source: str) -> Vec<Occurrence> fails { Problem } {
     let _ = module_body(mut c, 0)?
     c.marks
 }
+
+fn occurrence_at(marks: [Occurrence], at: u64) -> Option<u64> {
+    let low: u64 = 0
+    let high = marks.len()
+    while low < high {
+        let mid = (low + high) / 2
+        let mark = marks[mid]
+        if at < mark.at { high = mid }
+        else if at >= mark.at + mark.name.len() { low = mid + 1 }
+        else { return .Some { value: mid } }
+    }
+    .None
+}
+
+fn references(marks: [Occurrence], selected: u64, declaration: bool) -> Vec<u64> {
+    let uses: Vec<u64> = []
+    let target = marks[selected]
+    for i: u64 in 0..marks.len() {
+        let mark = marks[i]
+        if target.role == .Builtin {
+            if mark.role == .Builtin && mark.name == target.name { uses.push(i) }
+        } else if mark.binding == target.binding && (declaration || i != target.binding) {
+            uses.push(i)
+        }
+    }
+    uses
+}

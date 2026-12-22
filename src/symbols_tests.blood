@@ -36,3 +36,22 @@ test "index unresolved sibling imports locally without evaluating top-level call
     assert marks[4].binding == 2
     assert marks[5].binding == 1
 }
+
+test "name selection is half open and ignores comments and strings" {
+    let source = "let cap=2; # cap\n[cap,\"cap\"]"
+    let marks = index_names(source)?
+    assert occurrence_at(marks,4) == (Option.Some {value:0})
+    assert occurrence_at(marks,6) == (Option.Some {value:0})
+    assert occurrence_at(marks,7) == .None
+    assert occurrence_at(marks,13) == .None
+    assert occurrence_at(marks,23) == .None
+    assert references(marks,1,true) == [0,1]
+    assert references(marks,0,false) == [1]
+}
+
+test "all builtin call sites group together outside shadowing scopes" {
+    let marks = index_names("let n=len([]); {let len=2; len}; [len, n]")?
+    assert references(marks,1,false) == [1,4]
+    assert references(marks,3,true) == [2,3]
+    assert references(marks,5,true) == [0,5]
+}
