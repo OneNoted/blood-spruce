@@ -104,6 +104,11 @@ fn console_command(mut state: Console, line: str) -> str fails { Problem } {
         }
         return text
     }
+    if cmd == "back" || cmd == "reverse" {
+        rewind(mut state.debug,cmd == "reverse")?
+        state.selected = 0
+        return "rewound to ${state.debug.vm.steps} instructions, ${state.debug.vm.output.len()} output bytes\n${stop_text(state)}"
+    }
     let motion: Motion = match cmd {
         "step" => .Into,
         "next" => .Over,
