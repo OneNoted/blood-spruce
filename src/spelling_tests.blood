@@ -1,0 +1,36 @@
+namespace spruce
+
+test "single edit spelling recognizes four common mistakes" {
+    for name in ["farr","fae","fares","frae"] {
+        assert near_name(name,"fare")
+    }
+    for name in ["faor","fare","fee","f","", "farther"] {
+        assert !near_name(name,"fare")
+    }
+    assert near_name("fare","fare2")
+    assert !near_name("abcde","acbed")
+}
+
+fn corrections(source: str) -> Vec<str> {
+    let server = running_server()
+    let _ = open_text(mut server,source)
+    spelling_choices(server.documents[0])
+}
+
+test "candidates obey scope, builtins and edit distance" {
+    assert corrections("let fare=2; frae") == ["fare"]
+    assert corrections("let far=1; let fee=2; fir") == ["far"]
+    assert corrections("{let fare=2; fare}; frae").len() == 0
+    assert corrections("let rate=2; {let rate=1; rtae}") == ["rate"]
+    assert corrections("rng e").len() == 0
+    assert corrections("ragne(3)") == ["range"]
+    assert corrections("let ragne=42; ragne").len() == 0
+    assert corrections("let fare=;").len() == 0
+}
+
+test "assignment suggestions honor the nearest binding's mutability" {
+    assert corrections("var fare=2; frae=3;") == ["fare"]
+    assert corrections("var fare=2; {let fare=1; frae=3;}").len() == 0
+    assert corrections("let fare=2; frae=3;").len() == 0
+    assert corrections("ragne=3;").len() == 0
+}

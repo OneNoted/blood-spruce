@@ -1,6 +1,18 @@
 namespace spruce
 
-struct Problem { at: u64, reason: str, frames: Vec<CallFrame> = [] }
+struct Unbound { at: u64, name: str, writing: bool }
+
+struct Problem {
+    at: u64
+    reason: str
+    frames: Vec<CallFrame> = []
+    unbound: Option<Unbound> = .None
+}
+
+fn unknown_name(token: Token, writing: bool) -> Problem {
+    let value = Unbound { at:token.at, name:token.text, writing }
+    Problem { at:token.at, reason:"unknown name '${token.text}'", unbound:.Some { value } }
+}
 
 struct Position { line: u64, start: u64 }
 

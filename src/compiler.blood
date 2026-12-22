@@ -94,7 +94,7 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
             if c.indexing { let _ = define_local(mut c, token, .Builtin) }
             c.code.push(constant(Value.Builtin { name: token.text }, at))
         } else {
-            fail Problem { at, reason: "unknown name '${token.text}'" }
+            fail unknown_name(token,false)
         }
     } else {
         c.code.push(constant(literal(token)?, at))

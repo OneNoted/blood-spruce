@@ -6,6 +6,7 @@ struct Document {
     source: str
     map: TextMap
     marks: Vec<Occurrence> = []
+    unbound: Option<Unbound> = .None
 }
 
 struct Span { start: Point, end: Point }
@@ -59,7 +60,8 @@ fn analyze(mut doc: Document) -> Vec<Diagnostic> {
         doc.marks = index_names(doc.source)?
         []
     } catch {
-        Problem { at, reason, .. } => {
+        Problem { at, reason, unbound, .. } => {
+            doc.unbound = unbound
             [Diagnostic { range:diagnostic_span(doc,at), message:reason }]
         },
     }

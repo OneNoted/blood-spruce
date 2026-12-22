@@ -46,7 +46,7 @@ fn declaration(mut c: Compiler, base: u64, depth: u64) fails { Problem } {
 
 fn assignment(mut c: Compiler, token: Token, depth: u64) fails { Problem } {
     let slot = lookup(c.names, token) ?? {
-        fail Problem { at: token.at, reason: "unknown name '${token.text}'" }
+        fail unknown_name(token,true)
     }
     if !c.names[slot].writable {
         fail Problem { at: token.at, reason: "cannot assign to '${token.text}', declared with let" }
