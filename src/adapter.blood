@@ -10,6 +10,7 @@ struct Adapter {
     columns: u64 = 1
     stop_on_entry: bool = false
     current: Option<Console> = .None
+    handles: Handles = Handles {}
 }
 
 struct Request { seq: i64, command: str, args: std.json.Value }
@@ -99,6 +100,9 @@ fn dap_request(mut adapter: Adapter, request: Request) -> Reply needs { std.sys.
     if cmd == "setExceptionBreakpoints" { return Reply {} }
     if cmd == "loadedSources" || cmd == "setBreakpoints" || cmd == "breakpointLocations" || cmd == "source" {
         return dap_sources(mut adapter,request)?
+    }
+    if cmd == "stackTrace" || cmd == "scopes" || cmd == "variables" {
+        return dap_inspect(adapter,request)?
     }
     dap_resume(mut adapter,request)?
 }

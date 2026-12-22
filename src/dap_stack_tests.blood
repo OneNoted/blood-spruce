@@ -1,0 +1,60 @@
+namespace spruce
+
+fn stopped_ledger() -> Adapter {
+    let a = ledger_adapter()
+    let _ = break_request(mut a,3,"[{\"line\":5}]")
+    let _ = packet(mut a,4,"configurationDone","{}")
+    let _ = motion_packet(mut a,5,"continue")
+    a
+}
+
+fn dap_items(reply: [str], field: str) -> Vec<std.json.Value> fails { std.json.Bad } {
+    let payload = std.json.decode<std.json.Value>(reply[0])?
+    let body = json_field(payload,"body")
+    if json_field(body,field) is .List { items } { return items }
+    []
+}
+
+fn scope_packet(mut a: Adapter, id: i64) -> Vec<str> {
+    packet(mut a,20,"scopes","{\"frameId\":$id}")
+}
+
+fn vars_packet(mut a: Adapter, id: i64) -> Vec<str> {
+    packet(mut a,21,"variables","{\"variablesReference\":$id}")
+}
+
+test "adapter pages a real caller and keeps locals separate from captures" {
+    let a = stopped_ledger()
+    let trace = packet(mut a,6,"stackTrace","{\"threadId\":1,\"levels\":1}")
+    let frames = dap_items(trace,"stackFrames")?
+    assert trace[0].contains("\"totalFrames\":2") && frames.len() == 1
+    assert (json_string(frames[0],"name") ?? "") == "post"
+    assert (json_int(frames[0],"line") ?? 0) == 5 && (json_int(frames[0],"column") ?? 0) == 9
+    let caller = packet(mut a,7,"stackTrace","{\"threadId\":1,\"startFrame\":1,\"levels\":0}")
+    assert caller[0].contains("\"line\":14") && caller[0].contains("<script>")
+    let id = json_int(frames[0],"id") ?? 0
+    let scopes = dap_items(scope_packet(mut a,id),"scopes")?
+    assert scopes.len() == 2
+    let vars = json_int(scopes[0],"variablesReference") ?? 0
+    let captures = json_int(scopes[1],"variablesReference") ?? 0
+    let values = vars_packet(mut a,vars)
+    assert values[0].contains("\"name\":\"next\"") && values[0].contains("\"value\":\"36\"")
+    assert !values[0].contains("balance")
+    let captured = vars_packet(mut a,captures)
+    assert captured[0].contains("balance") && captured[0].contains("\"value\":\"60\"")
+    let _ = motion_packet(mut a,22,"continue")
+    assert scope_packet(mut a,id)[0].contains("\"success\":false")
+    assert vars_packet(mut a,captures)[0].contains("\"success\":false")
+    let _ = motion_packet(mut a,23,"reverseContinue")
+    assert vars_packet(mut a,vars)[0].contains("\"success\":false")
+}
+
+test "adapter rejects absent and negative frame references and returns an empty page at the end" {
+    let a = ledger_adapter()
+    assert motion_packet(mut a,3,"stackTrace")[0].contains("\"success\":false")
+    let _ = packet(mut a,4,"configurationDone","{}")
+    assert scope_packet(mut a,-1)[0].contains("\"success\":false")
+    assert vars_packet(mut a,0)[0].contains("\"success\":false")
+    assert packet(mut a,5,"stackTrace","{\"threadId\":1,\"startFrame\":9}")[0].contains("\"stackFrames\":[]")
+    assert packet(mut a,6,"stackTrace","{\"threadId\":1,\"levels\":-1}")[0].contains("\"success\":false")
+}

@@ -66,6 +66,7 @@ fn dap_resume(mut adapter: Adapter, request: Request) -> Reply fails { InputErro
     } else {
         reply.notices.push(stopped_notice(state.debug))
         adapter.phase = .Stopped
+        adapter.handles = next_handles(adapter.handles,state.debug.vm.calls.len()+1)
         adapter.current = .Some { value:state }
     }
     reply
