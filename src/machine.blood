@@ -43,7 +43,7 @@ fn integer(value: Value, at: u64) -> i64 fails { Problem } {
     fail Problem { at, reason: "expected an integer" }
 }
 
-struct CallFrame { meter: u64, name: str, at: u64, resume: u64, height: u64, base: u64, loops: u64 }
+struct CallFrame { outer: u64 = 0, meter: u64, name: str, at: u64, resume: u64, height: u64, base: u64, loops: u64 }
 
 struct LoopFrame { start: u64, end: u64, height: u64, base: u64, cursor: Option<Cursor> = .None }
 
@@ -82,6 +82,7 @@ struct Machine {
     calls: Vec<CallFrame> = []
     fault: Option<Problem> = .None
     boundaries: Vec<bool> = []
+    statement: u64 = 0
 }
 
 fn run_profiled(code: [Instruction], budget: u64, mut profile: Profile) -> Report fails { Problem } {
@@ -110,7 +111,10 @@ fn dispatch(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: u6
     let started = vm.steps
     while vm.pc < code.len() {
         if vm.steps >= stop { return false }
-        if vm.boundaries.len() != 0 && vm.steps != started && vm.boundaries[vm.pc] { return false }
+        if vm.boundaries.len() != 0 && vm.boundaries[vm.pc] {
+            if vm.steps != started { return false }
+            vm.statement = vm.pc
+        }
         let instruction = code[vm.pc]
         vm.pc += 1
         let at = instruction.at
@@ -134,7 +138,7 @@ fn dispatch(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: u6
                     if vm.calls.len() == 256 { fail Problem { at, reason: "call limit reached" } }
                     check_arity(name, arity, argc, at)?
                     if entry >= code.len() { fail Problem { at, reason: "invalid function entry" } }
-                    vm.calls.push(CallFrame { meter: profile.current, name, at, resume: vm.pc, height, base: vm.base_slot, loops: vm.loops.len() })
+                    vm.calls.push(CallFrame { outer:width, meter: profile.current, name, at, resume: vm.pc, height, base: vm.base_slot, loops: vm.loops.len() })
                     if metered { enter_call(mut profile, name, code[entry - 1].at, vm.calls.len()) }
                     vm.base_slot = vm.locals.len()
                     for i in 0..width { vm.locals.push(Slot.Direct { value: .Nil }) }

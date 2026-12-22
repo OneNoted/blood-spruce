@@ -1,0 +1,71 @@
+namespace spruce
+
+struct StackFrame {
+    name: str
+    at: u64
+    pc: u64
+    base: u64
+    outer: u64
+}
+
+struct Variable {
+    name: str
+    value: Value
+    captured: bool
+    writable: bool
+}
+
+fn debug_frame(debug: Debugger, index: u64) -> Option<StackFrame> {
+    let calls = debug.vm.calls
+    if debug.halt == Halt.Exit || index > calls.len() { return .None }
+    let depth = calls.len() - index
+    let name = if depth == 0 { "<script>" } else { calls[depth-1].name }
+    let outer: u64 = if depth == 0 { 0 } else { calls[depth-1].outer }
+    if index == 0 {
+        let pc = if debug.halt == Halt.Fault { debug.vm.statement } else { debug.vm.pc }
+        return .Some { value:StackFrame { name, at:debug_at(debug), pc, base:debug.vm.base_slot, outer } }
+    }
+    let caller = calls[depth]
+    .Some { value:StackFrame { name, at:caller.at, pc:caller.resume-1, base:caller.base, outer } }
+}
+
+fn debug_stack(debug: Debugger) -> Vec<StackFrame> {
+    let result: Vec<StackFrame> = []
+    for i: u64 in 0..debug.vm.calls.len()+1 {
+        if debug_frame(debug,i) is .Some { value } { result.push(value) }
+    }
+    result
+}
+
+fn frame_locals(debug: Debugger, index: u64) -> Vec<Variable> {
+    let visible: Vec<Variable> = []
+    let current = debug_frame(debug,index) ?? { return visible }
+    let anchor = site_index(debug.listing.sites,current.pc) ?? { return visible }
+    let names = debug.listing.sites[anchor].names
+    let end = debug.vm.locals.len()
+    if index > 0 {
+        let inner = debug_frame(debug,index-1) ?? { return visible }
+        end = inner.base
+    }
+    let i = names.len()
+    while i > 0 {
+        i -= 1
+        let slot = current.base + i
+        let name = names[i].name
+        if slot >= end || name == "" || name == "<anonymous>" { continue }
+        let hidden = false
+        for other in visible {
+            if other.name == name { hidden = true; break }
+        }
+        if hidden { continue }
+        let captured = i < current.outer
+        let cell = debug.vm.locals[slot]
+        if captured && cell is .Direct { .. } { continue }
+        let value = match cell {
+            .Shared { cell } => debug.vm.cells[cell],
+            .Direct { value } => value,
+        }
+        visible.push(Variable { name, value, captured, writable:names[i].writable })
+    }
+    visible
+}
