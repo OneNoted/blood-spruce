@@ -1,0 +1,5 @@
+fn weekend(day) { day % 7 >= 5 }
+fn peak(day, hour) {
+    !weekend(day) && ((hour >= 7 && hour < 9) || (hour >= 16 && hour < 18))
+}
+dict { "peak": peak, "weekend": weekend }

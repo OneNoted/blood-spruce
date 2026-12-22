@@ -1,0 +1,14 @@
+import sailing as next;
+import fares as cost;
+fn route(row) {
+    let day = row["day"];
+    let t = next(day,row["ready"]);
+    if t == nil { return nil; }
+    dict { "departure": t, "price": cost(day,t,row["riders"]) }
+}
+fn plan(orders) {
+    var trips = [];
+    for row in orders { trips = append(trips,route(row)); }
+    trips
+}
+plan

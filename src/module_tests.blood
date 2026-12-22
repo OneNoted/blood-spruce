@@ -121,3 +121,22 @@ test "profile sites distinguish same-named functions and offsets in separate fil
     assert out.contains("b.spr:1:4\trun")
     assert source_problem(files,100+t.len(),"end",[]).contains("a.spr:1:19:")
 }
+
+test "entry paths keep imports in the sibling directory" {
+    assert directory_of("plan.spr") == ""
+    assert directory_of("/homeward/trips/plan.spr") == "/homeward/trips/"
+    assert directory_of("旅行/plan.spr") == "旅行/"
+    assert entry_name("旅行/plan.spr") == "plan"
+    assert entry_name("/trip/t.a.spr") == "t.a"
+    assert entry_name("plan") != "plan"
+}
+
+test "the file loader schedules sibling modules once, including self references" {
+    let names = ["plan"]
+    let plan = module_source("plan", "import times; import times as t; import fares; import plan;",0)?
+    schedule_imports(mut names, plan)?
+    assert names.len() == 3 && names[1] == "times" && names[2] == "fares"
+    let fares = module_source("fares", "import times; import peaks;",100)?
+    schedule_imports(mut names, fares)?
+    assert names.len() == 4 && names[3] == "peaks"
+}

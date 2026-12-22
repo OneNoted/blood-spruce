@@ -1,0 +1,10 @@
+import calendar;
+fn sailing(day, ready) {
+    let interval = if calendar["weekend"](day) { 30 } else { 15 };
+    let start = if calendar["weekend"](day) { 480 } else { 360 };
+    if ready <= start { return start; }
+    let next = ready + (interval - ready % interval) % interval;
+    if next > 1320 { return nil; }
+    next
+}
+sailing

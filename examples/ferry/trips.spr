@@ -1,0 +1,3 @@
+import plan;
+let passengers = [dict { "day": 4, "ready": 966, "riders": 3 }, dict { "day": 5, "ready": 966, "riders": 3 }];
+print to_json(plan(passengers));

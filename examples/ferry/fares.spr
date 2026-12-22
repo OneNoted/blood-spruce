@@ -1,0 +1,6 @@
+import calendar;
+fn fare(day, minute, riders) {
+    let charge = if calendar["peak"](day,minute / 60) { 18 } else { 12 };
+    riders * charge
+}
+fare

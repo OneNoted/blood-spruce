@@ -48,43 +48,21 @@ pub fn main() -> u8 {
             return 2u8
         }
         let arg = std.sys.Env.arg(1) ?? ""
-        let name = if file { arg.clone() } else { "<input>" }
-        let source = ""
-        let reading = name
         try {
-            if file {
-                if std.sys.Fs.stat(name)?.len > TEXT_LIMIT {
-                    std.sys.Stdio.eprintln("$name: source exceeds 1 MiB")
-                    return 1u8
-                }
-                source = std.sys.Fs.read_text(name)?
+            let result = if file {
+                file_command(mode, arg, std.sys.Env.arg(2) ?? "-")?
             } else {
-                source = arg
+                command(mode, arg)?
             }
-            if filter {
-                let code = compile(source)?
-                reading = std.sys.Env.arg(2) ?? "-"
-                let input = load_input(reading)?
-                std.sys.Stdio.print(transform(code, input)?)
-            } else {
-                std.sys.Stdio.print(command(mode, source)?)
-            }
+            std.sys.Stdio.print(result)
             0u8
         } catch {
             Problem { at, reason, frames } => {
-                std.sys.Stdio.eprintln(report_problem(name, source, at, reason, frames))
+                std.sys.Stdio.eprintln(report_problem("<input>", arg, at, reason, frames))
                 1u8
             },
             InputError { why } => {
-                std.sys.Stdio.eprintln("$reading: $why")
-                1u8
-            },
-            std.sys.IoError { path, kind } => {
-                std.sys.Stdio.eprintln("$path: $kind")
-                1u8
-            },
-            std.Malformed { at } => {
-                std.sys.Stdio.eprintln("$reading: invalid UTF-8 at byte $at")
+                std.sys.Stdio.eprintln(why)
                 1u8
             },
         }
