@@ -31,3 +31,36 @@ test "one file cannot borrow another file's diagnostic span" {
         assert error.at == 312
     } else { assert false }
 }
+
+test "the dependency order visits a diamond only once and ignores unreachable files" {
+    let a = module_source("main", "import east; import west; import east as ferry;",0)?
+    let b = module_source("west", "import time;",100)?
+    let c = module_source("time", "7",200)?
+    let d = module_source("east", "import time as clock;",300)?
+    let e = module_source("unused", "import missing;",400)?
+    let order = module_order([a,b,c,d,e])?
+    assert order.len() == 4
+    assert order[0] == 2 && order[1] == 3 && order[2] == 1 && order[3] == 0
+}
+
+test "cycles identify the importing site and only the closed path" {
+    let a = module_source("main", "import east;",0)?
+    let b = module_source("east", "import tides;",100)?
+    let c = module_source("tides", "import east as e;",200)?
+    if (try module_order([a,b,c])) is .Err { error } {
+        assert error.at == 207
+        assert error.reason == "import cycle: east -> tides -> east"
+    } else { assert false }
+    assert (try module_order([module_source("solo","import solo;",0)?])) is .Err
+}
+
+test "missing and ambiguous dependencies fail before running any code" {
+    let a = module_source("main", "import cargo;",0)?
+    if (try module_order([a])) is .Err { error } {
+        assert error.at == 7
+        assert error.reason.contains("cargo.spr")
+    } else { assert false }
+    let b = module_source("cargo", "1",200)?
+    assert (try module_order([a,b,b])) is .Err
+    assert (try module_order([])) is .Err
+}

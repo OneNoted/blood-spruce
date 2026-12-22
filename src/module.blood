@@ -47,3 +47,54 @@ fn module_source(name: str, source: str, start: u64) -> Module fails { Problem }
     }
     Module { name, source, start, tokens: c.tokens, body: c.here, links }
 }
+
+const MODULE_LIMIT: u64 = 64
+
+fn module_id(files: [Module], name: str) -> Option<u64> {
+    for i: u64 in 0..files.len() {
+        if files[i].name == name { return .Some { value: i } }
+    }
+    .None
+}
+
+struct Traversal {
+    active: Vec<u64> = []
+    order: Vec<u64> = []
+}
+
+fn visit_module(files: [Module], index: u64, site: u64, mut work: Traversal) fails { Problem } {
+    for ready in work.order { if ready == index { return } }
+    for i: u64 in 0..work.active.len() {
+        if work.active[i] != index { continue }
+        let path = "import cycle: "
+        for j in i..work.active.len() {
+            path.push(files[work.active[j]].name)
+            path.push(" -> ")
+        }
+        path.push(files[index].name)
+        fail Problem { at: site, reason: path }
+    }
+    work.active.push(index)
+    for link in files[index].links {
+        let target = module_id(files, link.name) ?? {
+            fail Problem { at: link.at, reason: "missing module ${link.name}.spr" }
+        }
+        visit_module(files, target, link.at, mut work)?
+    }
+    let _ = work.active.pop()
+    work.order.push(index)
+}
+
+fn module_order(files: [Module]) -> Vec<u64> fails { Problem } {
+    if files.len() == 0 { fail Problem { at: 0, reason: "no entry module" } }
+    if files.len() > MODULE_LIMIT { fail Problem { at: 0, reason: "too many modules" } }
+    for i: u64 in 0..files.len() {
+        let file = files[i]
+        if module_id(files, file.name) != (Option.Some { value: i }) {
+            fail Problem { at: file.start, reason: "duplicate module ${file.name}" }
+        }
+    }
+    let work = Traversal {}
+    visit_module(files, 0, files[0].start, mut work)?
+    work.order
+}
