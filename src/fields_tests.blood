@@ -1,0 +1,22 @@
+namespace spruce
+
+test "field splitting preserves structural empties" {
+    assert eval("split(\"\",\",\")")? == "[\"\"]"
+    assert eval("split(\"🛶a🛶🛶b🛶\",\"🛶\")")? == "[\"\", \"a\", \"\", \"b\", \"\"]"
+    assert eval("split(\"aaaaa\",\"aa\")")? == "[\"\", \"\", \"a\"]"
+    assert eval("let s = \"fo::o::\"; join(split(s,\"::\"),\"::\") == s")? == "true"
+}
+
+test "join uses raw strings and allows an empty separator" {
+    assert eval("join([],\", \")")? == ""
+    assert eval("let f = join; f([\"first\",\"二\",\"3\"],\"\")")? == "first二3"
+    assert eval("join([\"x\\ny\", \"v\"], \" | \")")? == "x\ny | v"
+}
+
+test "bad fields and oversized joins fail at the call site" {
+    assert message("split(\"ab\",\"\")").contains("empty delimiter")
+    assert message("split([],\",\")").contains("expected text")
+    assert message("join([\"a\", 2],\",\")").contains("expected text")
+    assert message("join([],true)").contains("expected text")
+    assert message("var pad = \"x\"; for i in range(19) { pad = pad+pad; } join([\"\", \"\", \"\"],pad+\"y\")").contains("1 MiB")
+}

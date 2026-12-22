@@ -5,7 +5,7 @@ struct Arity { low: u64, high: u64 }
 fn builtin_arity(name: str) -> Option<Arity> {
     match name {
         "len" | "str" | "type" => .Some { value: Arity { low: 1, high: 1 } },
-        "append" => .Some { value: Arity { low: 2, high: 2 } },
+        "append" | "split" | "join" => .Some { value: Arity { low: 2, high: 2 } },
         "put" => .Some { value: Arity { low: 3, high: 3 } },
         "range" => .Some { value: Arity { low: 1, high: 3 } },
         _ => .None,
@@ -32,6 +32,8 @@ fn invoke_builtin(name: str, args: [Value], at: u64) -> Value fails { Problem } 
     }
     match name {
         "range" => range_values(args, at)?,
+        "split" => split_fields(args[0], args[1], at)?,
+        "join" => join_fields(args[0], args[1], at)?,
         "append" => append_value(args[0], args[1], at)?,
         "put" => replace_value(args[0], args[1], args[2], at)?,
         "len" => Value.Integer { n: extent(args[0], at)?.to_i64() },
