@@ -49,7 +49,8 @@ fn highlights(doc: Document, selected: u64) -> str {
 
 fn editor_request(server: Server, id: str, method: str, params: std.json.Value) -> str {
     if method != "textDocument/definition" && method != "textDocument/references" &&
-       method != "textDocument/documentHighlight" {
+       method != "textDocument/documentHighlight" && method != "textDocument/prepareRename" &&
+       method != "textDocument/rename" {
         return rpc_error(id,-32601,"Method not found")
     }
     let doc = query_document(server,params) ?? { return rpc_error(id,-32602,"Document is not open") }
@@ -58,6 +59,29 @@ fn editor_request(server: Server, id: str, method: str, params: std.json.Value) 
     if method == "textDocument/references" { return rpc_result(id,locations(doc,selected,params)) }
     if method == "textDocument/documentHighlight" { return rpc_result(id,highlights(doc,selected)) }
     let target = doc.marks[selected]
+    if method == "textDocument/rename" { return workspace_rename(doc,id,selected,params) }
     if target.role == .Builtin { return rpc_result(id,"null") }
+    if method == "textDocument/prepareRename" {
+        return rpc_result(id,std.json.encode(mark_span(doc,target)))
+    }
     rpc_result(id,std.json.encode(mark_location(doc,doc.marks[target.binding])))
+}
+
+struct TextEdit { range: Span, newText: str }
+
+fn workspace_rename(doc: Document, id: str, selected: u64, params: std.json.Value) -> str {
+    let name = json_string(params,"newName") ?? { return rpc_error(id,-32602,"Missing newName") }
+    try {
+        let plan = rename_symbol(doc.source,doc.marks,selected,name)?
+        let changes: Vec<TextEdit> = []
+        for edit in plan.edits {
+            let range = editor_span(doc,edit.start,edit.end)
+            changes.push(TextEdit { range, newText:edit.text })
+        }
+        let uri = std.json.encode(doc.uri)
+        let edits = std.json.encode(changes)
+        rpc_result(id,"{\"changes\":{$uri:$edits}}")
+    } catch {
+        Problem { reason, .. } => rpc_error(id,-32803,reason),
+    }
 }

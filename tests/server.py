@@ -99,7 +99,9 @@ def lifecycle():
         b"Content-Length: 42\r\n\r\n{}",
         b"X: 2\r\n\r\n{}",
     ]:
-        stopped = subprocess.run(COMMAND, input=data, capture_output=True, timeout=10)
+        stopped = subprocess.run(
+            COMMAND, input=data, capture_output=True, timeout=10, check=False
+        )
         assert stopped.returncode == 1 and not stopped.stdout, stopped
     print("JSON-RPC handshake, UTF-8 frames, live pipe flushing and shutdown passed")
 
@@ -160,6 +162,73 @@ def diagnostics():
     )
 
 
+def units(s):
+    return len(s.encode("utf-16-le")) // 2
+
+
+def offset(point, text):
+    line = text.split("\n")[point["line"]]
+    part = line.encode("utf-16-le")[: 2 * point["character"]].decode("utf-16-le")
+    return sum(len(x) + 1 for x in text.split("\n")[: point["line"]]) + len(part)
+
+
+def navigation():
+    with session() as client:
+        caps = client.call("initialize", {"capabilities": {}})["capabilities"]
+        assert caps["definitionProvider"] and caps["renameProvider"]["prepareProvider"]
+        uri = 'untitled:Spruce "🐿"'
+        doc = {"uri": uri}
+        for i in range(32):
+            prefix = '"🐦" ; ' * (i % 6)
+            name = "breadth_" + str(i)
+            source = (
+                f"var x=0;\r\n{prefix}fn next(){{x=x+1; x}}\n{{let x=2; x}}; [x,next()]"
+            )
+            if i == 0:
+                assert open_doc(client, source, uri) == []
+            else:
+                notify(
+                    client,
+                    "Change",
+                    {**doc, "version": i + 1},
+                    contentChanges=[{"text": source}],
+                )
+                assert diagnosis(client, uri, i + 1) == []
+            params = {
+                "textDocument": doc,
+                "position": {"line": 1, "character": units(prefix + "fn next(){")},
+            }
+
+            def call(method, params=params, **changes):
+                return client.call("textDocument/" + method, {**params, **changes})
+
+            assert call("definition") == {
+                "uri": uri,
+                "range": {
+                    "start": {"line": 0, "character": 4},
+                    "end": {"line": 0, "character": 5},
+                },
+            }
+            refs = call("references", context={"includeDeclaration": True})
+            assert len(refs) == 5
+            assert call("prepareRename") == refs[1]["range"]
+            edits = call("rename", newName=name)["changes"][uri]
+            assert [e["range"] for e in edits] == [r["range"] for r in refs]
+            result = source
+            for edit in reversed(edits):
+                start, end = [
+                    offset(edit["range"][key], source) for key in ["start", "end"]
+                ]
+                assert source[start:end] == "x"
+                result = result[:start] + edit["newText"] + result[end:]
+            assert (
+                result
+                == f"var {name}=0;\r\n{prefix}fn next(){{{name}={name}+1; {name}}}\n{{let x=2; x}}; [{name},next()]"
+            )
+    print("Applied 32 independent renames with CRLF, emoji, captures and shadowing")
+
+
 if __name__ == "__main__":
     lifecycle()
     diagnostics()
+    navigation()

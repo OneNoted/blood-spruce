@@ -29,3 +29,29 @@ test "an invalid position is distinct from a point on whitespace" {
     assert query_at(server,"definition",6,"") == rpc_result("21","null")
     assert query_at(server,"references",6,"").contains("untitled:script")
 }
+
+test "rename edits are against the original snapshot and include shorthand imports" {
+    let server = running_server()
+    let source = "import fee; fee(2)"
+    let _ = open_text(mut server,source)
+    let target = query_at(server,"prepareRename",12,"")
+    assert target.contains("\"character\":12")
+    assert target.contains("\"character\":15")
+    let plan = query_at(server,"rename",12,",\"newName\":\"fare\"")
+    assert plan.contains("\"changes\":{\"untitled:script\":[")
+    assert plan.contains("\"newText\":\"fee as fare\"")
+    assert plan.contains("\"newText\":\"fare\"")
+    assert plan.contains("\"character\":15")
+    assert server.documents[0].source == source
+}
+
+test "editor refuses captures, missing names and renaming a builtin" {
+    let server = running_server()
+    let _ = open_text(mut server,"let x=2; len([x])")
+    let collision = query_at(server,"rename",4,",\"newName\":\"len\"")
+    assert collision.contains("\"error\"")
+    assert collision.contains("capture")
+    assert query_at(server,"rename",4,"").contains("-32602")
+    assert query_at(server,"prepareRename",9,"") == rpc_result("21","null")
+    assert query_at(server,"rename",9,",\"newName\":\"n\"").contains("\"error\"")
+}
