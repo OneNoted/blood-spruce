@@ -19,3 +19,15 @@ test "the loop binding has fresh storage for each function" {
     assert (try compile("for x [1] {}")) is .Err
     assert (try eval("for x in 7 {}")) is .Err
 }
+
+test "the text cursor advances by one complete scalar" {
+    let source = "var xs = []; for ch in \"Æxy🍋雨é\" { xs = append(xs,ch); }"
+    assert eval("$source xs")? == "[\"Æ\", \"x\", \"y\", \"🍋\", \"雨\", \"e\", \"́\"]"
+    assert eval("var n = 0; for ch in \"\" { n = n+1; } n")? == "0"
+}
+
+test "text iteration restarts and survives a reassignment of the variable" {
+    let source = "var t = \"abc\"; var result = \"\"; for ch in t { t = \"ok\"; result = ch + result; } for ch in t { result = result + ch; }"
+    assert eval("$source result")? == "cbaok"
+    assert eval("var n = 0; let x = \"åb\"; for a in x { for b in x { n = n+1; } } n")? == "4"
+}
