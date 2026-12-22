@@ -69,3 +69,26 @@ test "dictionary editing validates keys and enforces depth on new entries" {
     let s = "var d = dict {}; for i in range(64) { d = put(dict {},\"k\",d); } d"
     assert message(s).contains("dictionaries nested too deeply")
 }
+
+test "dictionary views align even for empty and non-ASCII keys" {
+    let source = "let d = dict { \"κ\":1, \"A\":nil, \"\": 7 };"
+    assert eval("$source keys(d)")? == "[\"\", \"A\", \"κ\"]"
+    assert eval("$source values(d)")? == "[7, nil, 1]"
+    assert eval("$source pairs(d)")? == "[[\"\", 7], [\"A\", nil], [\"κ\", 1]]"
+    assert eval("keys(dict {}) + pairs(dict {}) + values(dict {})")? == "[]"
+    assert message("pairs(true)").contains("expected a dictionary")
+}
+
+test "dictionary loops visit the initial snapshot and support control flow" {
+    let source = "var d = dict { \"b\":2, \"c\":3, \"a\":1 }; var text = \"\";"
+    let loop = "for k in d { d=put(remove(d,k),\"x\",7); if k==\"b\" { continue; } else {}; text = text+k; }"
+    assert eval("$source $loop [text, keys(d)]")? == "[\"ac\", [\"x\"]]"
+    assert eval("$source for k in d { text = k; break; } text")? == "a"
+    assert eval("for k in dict {} { print k; } true")? == "true"
+}
+
+test "captured iteration keys and yielded values can rebuild a dictionary" {
+    let s = "let d=dict {\"z\":2, \"m\":9}; var fs=[]; var copy=dict {};"
+    let body = "for k in d { fs=append(fs,fn(){k}); } for pair in pairs(d) { copy=put(copy,pair[0],pair[1]); }"
+    assert eval("$s $body [fs[0](),fs[1](),copy==d]")? == "[\"m\", \"z\", true]"
+}

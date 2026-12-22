@@ -95,3 +95,17 @@ fn edit_field(original: Vec<Field>, key: str, replacement: Option<Value>, at: u6
     }
     dictionary_value(fields, at)?
 }
+
+fn dictionary_view(name: str, fields: [Field], at: u64) -> Value fails { Problem } {
+    let result: Vec<Value> = []
+    for field in fields {
+        let key = Value.Text { s: field.key }
+        let item = match name {
+            "keys" => key,
+            "values" => field.value,
+            _ => list_value([key, field.value], at)?,
+        }
+        result.push(item)
+    }
+    list_value(result, at)?
+}

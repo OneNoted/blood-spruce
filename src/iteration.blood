@@ -1,15 +1,17 @@
 namespace spruce
 
 enum Cursor {
+    Keys { fields: Vec<Field>, index: u64 },
     Items { items: Vec<Value>, index: u64 },
     Scalars { text: str, offset: u64 },
 }
 
 fn iterator(sequence: Value, at: u64) -> Cursor fails { Problem } {
     match sequence {
+        .Dict { fields, .. } => Cursor.Keys { fields, index: 0 },
         .List { items, .. } => Cursor.Items { items, index: 0 },
         .Text { s } => Cursor.Scalars { text: s, offset: 0 },
-        _ => { fail Problem { at, reason: "expected a list or text" } },
+        _ => { fail Problem { at, reason: "expected a list, text or dictionary" } },
     }
 }
 
@@ -38,6 +40,11 @@ fn for_loop(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
 fn advance(frame: LoopFrame, mut loops: Vec<LoopFrame>, mut locals: Vec<Slot>) -> u64 {
     if frame.cursor is .Some { value: cursor } {
         let next = match cursor {
+            .Keys { fields, index } => {
+                if index >= fields.len() { return frame.end }
+                locals.push(Slot.Direct { value: Value.Text { s: fields[index].key } })
+                Cursor.Keys { fields, index: index + 1 }
+            },
             .Items { items, index } => {
                 if index >= items.len() { return frame.end }
                 locals.push(Slot.Direct { value: items[index] })
