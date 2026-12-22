@@ -1,0 +1,45 @@
+namespace spruce
+
+fn list_literal(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
+    let count: u64 = 0
+    while !symbol(c.tokens[c.here], "]") {
+        expression(mut c, 0, depth)?
+        count += 1
+        if !symbol(c.tokens[c.here], ",") { break }
+        c.here += 1
+    }
+    require_symbol(mut c, "]")?
+    c.code.push(Instruction { op: .List { count }, at })
+}
+
+fn element_text(value: Value) -> str {
+    if value is .Text { s } { return quote(s) }
+    display(value)
+}
+
+fn list_text(items: [Value]) -> str {
+    let out = "["
+    for i: u64 in 0..items.len() {
+        if i != 0 { out.push(", ") }
+        out.push(element_text(items[i]))
+    }
+    out.push("]")
+    out
+}
+
+fn list_value(items: Vec<Value>, at: u64) -> Value fails { Problem } {
+    let bytes: u64 = 2
+    let depth: u64 = 1
+    for i: u64 in 0..items.len() {
+        if i != 0 { bytes += 2 }
+        if items[i] is .List { bytes: size, depth: height, .. } {
+            if height >= 64 { fail Problem { at, reason: "lists nested too deeply" } }
+            bytes += size
+            if height >= depth { depth = height + 1 }
+        } else {
+            bytes += element_text(items[i]).len()
+        }
+        if bytes > TEXT_LIMIT { fail Problem { at, reason: "list exceeds 1 MiB" } }
+    }
+    Value.List { items, bytes, depth }
+}

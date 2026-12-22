@@ -5,6 +5,7 @@ enum Op {
     Function { name: str, arity: u64, end: u64, plan: CapturePlan },
     Call { argc: u64 },
     Return,
+    List { count: u64 },
     Print,
     Discard,
     Bind,
@@ -136,6 +137,14 @@ fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>, mut pro
                 profile.current = frame.meter
                 base_slot = frame.base
                 pc = frame.resume
+            },
+            .List { count } => {
+                if count > stack.len() { fail Problem { at, reason: "missing list items" } }
+                let start = stack.len() - count
+                let items: Vec<Value> = []
+                for i in start..stack.len() { items.push(stack[i]) }
+                while stack.len() > start { let _ = stack.pop() }
+                stack.push(list_value(items, at)?)
             },
             .Print => print_line(mut output, display(pop(mut stack, at)?), at)?,
             .Discard => { let _ = pop(mut stack, at)? },

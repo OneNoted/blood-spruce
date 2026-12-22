@@ -19,6 +19,7 @@ fn mnemonic(op: Op) -> str {
         .Jump { target } => "jump $target",
         .SkipFalse { target } => "unless $target",
         .Function { name, arity, end, .. } => "fn $name/$arity until $end",
+        .List { count } => "list $count",
         .Call { argc } => "call $argc",
         .Return => "return",
         .Print => "print",

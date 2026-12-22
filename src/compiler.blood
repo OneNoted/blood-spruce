@@ -63,6 +63,8 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
     if symbol(token, "(") {
         expression(mut c, 0, depth + 1)?
         require_symbol(mut c, ")")?
+    } else if symbol(token, "[") {
+        list_literal(mut c, at, depth + 1)?
     } else if symbol(token, "{") {
         sequence(mut c, depth + 1)?
         require_symbol(mut c, "}")?
