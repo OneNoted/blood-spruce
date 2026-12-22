@@ -1,0 +1,100 @@
+namespace spruce
+
+@derive(Copy, Eq)
+enum DebugPhase { Fresh, Ready, Configuring, Stopped, Finished, Closed }
+
+struct Adapter {
+    phase: DebugPhase = .Fresh
+    seq: u64 = 0
+    lines: u64 = 1
+    columns: u64 = 1
+    stop_on_entry: bool = false
+    current: Option<Console> = .None
+}
+
+struct Request { seq: i64, command: str, args: std.json.Value }
+struct Notice { event: str, body: str = "{}" }
+struct Reply { body: str = "{}", notices: Vec<Notice> = [] }
+
+fn dap(mut adapter: Adapter, message: str) -> Vec<str> needs { std.sys.Fs } {
+    let packet = try {
+        std.json.decode<std.json.Value>(message)?
+    } catch {
+        std.json.Bad { .. } => std.json.Value.Null,
+    }
+    let seq = json_int(packet,"seq") ?? 0
+    let command = json_string(packet,"command") ?? ""
+    let args = json_field(packet,"arguments")
+    let request = Request { seq, command, args }
+    let result = try {
+        if (json_string(packet,"type") ?? "") != "request" || seq <= 0 || seq > 2147483647 || command == "" {
+            fail InputError { why:"Invalid debug request" }
+        }
+        if !(args is .Null) && !(args is .Object { .. }) { fail InputError { why:"Expected an arguments object" } }
+        dap_request(mut adapter,request)?
+    } catch {
+        InputError { why } => {
+            adapter.seq += 1
+            return ["{\"seq\":${adapter.seq},\"type\":\"response\",\"command\":${std.json.encode(command)},\"request_seq\":$seq,\"success\":false,\"message\":${std.json.encode(why)} }"]
+        },
+    }
+    adapter.seq += 1
+    let output = ["{\"seq\":${adapter.seq},\"type\":\"response\",\"command\":${std.json.encode(command)},\"request_seq\":$seq,\"success\":true,\"body\":${result.body}}"]
+    for notice in result.notices {
+        adapter.seq += 1
+        output.push("{\"seq\":${adapter.seq},\"type\":\"event\",\"event\":${std.json.encode(notice.event)},\"body\":${notice.body}}")
+    }
+    output
+}
+
+fn dap_flag(obj: std.json.Value, key: str, fallback: bool) -> bool fails { InputError } {
+    let flag = obj.get(key) ?? { return fallback }
+    if flag is .Bool { value } { return value }
+    fail InputError { why:"Expected a boolean for $key" }
+}
+
+fn dap_initialize(mut adapter: Adapter, args: std.json.Value) -> Reply fails { InputError } {
+    if adapter.phase != DebugPhase.Fresh { fail InputError { why:"Already initialized" } }
+    if (json_string(args,"adapterID") ?? "") == "" { fail InputError { why:"Missing adapterID" } }
+    if (json_string(args,"pathFormat") ?? "path") != "path" { fail InputError { why:"Only native paths are supported" } }
+    let lines = dap_flag(args,"linesStartAt1",true)?
+    let columns = dap_flag(args,"columnsStartAt1",true)?
+    adapter.lines = if lines { 1 } else { 0 }
+    adapter.columns = if columns { 1 } else { 0 }
+    adapter.phase = .Ready
+    Reply { body:"{\"supportsConfigurationDoneRequest\":true,\"supportsTerminateRequest\":true}" }
+}
+
+fn dap_launch(mut adapter: Adapter, args: std.json.Value) -> Reply needs { std.sys.Fs } fails { InputError } {
+    if adapter.phase != DebugPhase.Ready { fail InputError { why:"Already launched" } }
+    let program = json_string(args,"program") ?? { fail InputError { why:"Expected a program path" } }
+    let entry = dap_flag(args,"stopOnEntry",false)?
+    if dap_flag(args,"noDebug",false)? { fail InputError { why:"Use spruce run for a session without debugging" } }
+    let loaded = read_project(program,true)?
+    let state = console(loaded.files,loaded.listing)
+    adapter.current = .Some { value:state }
+    adapter.stop_on_entry = entry
+    adapter.phase = .Configuring
+    Reply { notices:[Notice { event:"initialized" }] }
+}
+
+fn dap_request(mut adapter: Adapter, request: Request) -> Reply needs { std.sys.Fs } fails { InputError } {
+    let cmd = request.command
+    if cmd == "initialize" { return dap_initialize(mut adapter,request.args)? }
+    if adapter.phase == DebugPhase.Fresh { fail InputError { why:"Initialize the adapter first" } }
+    if cmd == "disconnect" || cmd == "terminate" {
+        let reply = Reply {}
+        if adapter.current is .Some { .. } && adapter.phase != DebugPhase.Finished {
+            reply.notices.push(Notice { event:"terminated" })
+        }
+        adapter.current = .None
+        adapter.phase = .Closed
+        return reply
+    }
+    if cmd == "launch" { return dap_launch(mut adapter,request.args)? }
+    if adapter.current is .None { fail InputError { why:"Launch a program first" } }
+    if cmd == "threads" {
+        return Reply { body:"{\"threads\":[{\"id\":1,\"name\":\"Spruce\"}]}" }
+    }
+    fail InputError { why:"Unsupported request: $cmd" }
+}
