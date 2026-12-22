@@ -140,3 +140,21 @@ test "the file loader schedules sibling modules once, including self references"
     schedule_imports(mut names, fares)?
     assert names.len() == 4 && names[3] == "peaks"
 }
+
+test "dependency reports include paths, initialization order and local aliases" {
+    let a = module_source("main", "import east as e; import west; e",0)?
+    let b = module_source("west", "import time; time",100)?
+    let c = module_source("time", "7",200)?
+    let d = module_source("east", "import time as clock; print clock; clock",300)?
+    let files = [Source {path:"main.spr",text:""},Source {path:"west.spr",text:"",start:100},Source {path:"time.spr",text:"",start:200},Source {path:"east.spr",text:"",start:300}]
+    let out = dependencies(files,[a,b,c,d])?
+    assert out == "1 time.spr\n2 east.spr <- time as clock\n3 west.spr <- time\n4 main.spr <- east as e, west\n"
+}
+
+test "an unreadable import points to the requesting site" {
+    let s = "import route;\nimport fares as f;"
+    let files = [Source { path:"plan.spr", text:s }]
+    let modules = [module_source("plan",s,0)?]
+    assert request_site(files,modules,"fares") == "plan.spr:2:8: "
+    assert request_site(files,modules,"other") == ""
+}

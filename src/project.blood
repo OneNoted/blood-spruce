@@ -50,6 +50,7 @@ fn file_command(mode: str, entry: str, data: str) -> str needs { std.sys.Fs, std
             size += text.len()
         }
         let code = link_modules(modules)?
+        if mode == "deps" { return dependencies(files, modules)? }
         if mode == "check" { return "ok\n" }
         if mode == "profile" { return source_profile(files, measure(code)?) }
         if mode == "filter" {
@@ -60,7 +61,37 @@ fn file_command(mode: str, entry: str, data: str) -> str needs { std.sys.Fs, std
     } catch {
         Problem { at, reason, frames } => { fail InputError { why: source_problem(files, at, reason, frames) } },
         InputError { why } => { fail InputError { why: "$reading: $why" } },
-        std.sys.IoError { path, kind } => { fail InputError { why: "$path: $kind" } },
+        std.sys.IoError { path, kind } => {
+            let site = if modules.len() < names.len() { request_site(files, modules, names[modules.len()]) } else { "" }
+            fail InputError { why: "$site$path: $kind" }
+        },
         std.Malformed { at } => { fail InputError { why: "$reading: invalid UTF-8 at byte $at" } },
     }
+}
+
+fn request_site(files: [Source], modules: [Module], name: str) -> str {
+    for file in modules {
+        for link in file.links {
+            if link.name == name { return "${location(files, link.at, true)}: " }
+        }
+    }
+    ""
+}
+
+fn dependencies(files: [Source], modules: [Module]) -> str fails { Problem } {
+    let order = module_order(modules)?
+    let out = ""
+    for i: u64 in 0..order.len() {
+        let index = order[i]
+        out.push("${i+1} ${files[index].path}")
+        let links = modules[index].links
+        for j: u64 in 0..links.len() {
+            out.push(if j == 0 { " <- " } else { ", " })
+            let link = links[j]
+            out.push(link.name)
+            if link.alias != link.name { out.push(" as ${link.alias}") }
+        }
+        out.push("\n")
+    }
+    out
 }

@@ -29,7 +29,7 @@ fn command(mode: str, source: str) -> str fails { Problem } {
 }
 
 fn usage() -> str {
-    "spruce (eval|tokens|disasm) SOURCE\nspruce (run|check|profile) FILE\nspruce filter SCRIPT (DATA.json|-)"
+    "spruce (eval|tokens|disasm) SOURCE\nspruce (run|check|profile|deps) FILE\nspruce filter SCRIPT (DATA.json|-)"
 }
 
 pub fn main() -> u8 {
@@ -40,7 +40,7 @@ pub fn main() -> u8 {
             return 0u8
         }
         let filter = mode == "filter"
-        let file = filter || mode == "run" || mode == "check" || mode == "profile"
+        let file = filter || mode == "deps" || mode == "run" || mode == "check" || mode == "profile"
         let inline = mode == "eval" || mode == "tokens" || mode == "disasm"
         let arity: u64 = if filter { 3 } else { 2 }
         if (!file && !inline) || std.sys.Env.arg(arity-1) is .None || std.sys.Env.arg(arity) is .Some { .. } {
