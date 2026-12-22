@@ -1,0 +1,24 @@
+namespace spruce
+
+struct OpenCall { target: u64, parameter: u64 = 0 }
+struct CallHint { name: str, parameter: u64, parameters: Vec<str>, builtin: bool }
+
+fn active_call(source: str, at: u64) -> Option<CallHint> {
+    if at > source.len() { return .None }
+    let c = try {
+        cursor_compiler(source,at)?
+    } catch {
+        Problem { .. } => { return .None },
+    }
+    let _ = try module_body(mut c,0)
+    let call = c.calls.pop() ?? { return .None }
+    let index = occurrence_at(c.marks,call.target) ?? { return .None }
+    let mark = c.marks[c.marks[index].binding]
+    let builtin = mark.role == .Builtin
+    if !builtin && mark.role != .Function { return .None }
+    let parameters: Vec<str> = []
+    for i: u64 in 0..mark.arity {
+        parameters.push(c.marks[mark.binding + 1 + i].name)
+    }
+    .Some { value: CallHint { name:mark.name, parameter:call.parameter, parameters, builtin } }
+}

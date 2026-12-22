@@ -6,6 +6,18 @@ struct Scope {
     marks: Vec<Occurrence>
 }
 
+fn cursor_compiler(source: str, at: u64) -> Compiler fails { Problem } {
+    let prefix = source[0..at]
+    prefix.push(" x")
+    let file = module_source("buffer",prefix,0)?
+    if file.tokens.len() < 2 || file.tokens[file.tokens.len()-2].at != at+1 {
+        fail Problem { at, reason:"cursor inside a comment" }
+    }
+    let cursor = file.tokens.len()-2
+    file.tokens[cursor] = Token { kind:.Cursor, at, text:"" }
+    buffer_compiler(file)
+}
+
 fn probe_scope(source: str, at: u64) -> Scope fails { Problem } {
     let invalid = Problem { at, reason:"no expression at this position" }
     if at > source.len() { fail invalid }
@@ -16,14 +28,7 @@ fn probe_scope(source: str, at: u64) -> Scope fails { Problem } {
         start -= 1
     }
     if start < at && !word_start(source.byte(start)) { fail invalid }
-    let prefix = source[0..start]
-    prefix.push("x")
-    let file = module_source("buffer",prefix,0)?
-    if file.tokens.len() < 2 { fail invalid }
-    let cursor = file.tokens.len()-2
-    if file.tokens[cursor].at != start { fail invalid }
-    file.tokens[cursor].kind = .Cursor
-    let c = buffer_compiler(file)
+    let c = cursor_compiler(source,start)?
     let _ = try module_body(mut c,0)
     if !c.probed { fail invalid }
     Scope { fragment:source[start..at], locals:c.names, marks:c.marks }

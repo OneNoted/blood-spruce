@@ -10,6 +10,7 @@ struct Compiler {
     indexing: bool = false
     marks: Vec<Occurrence> = []
     probed: bool = false
+    calls: Vec<OpenCall> = []
 }
 
 fn symbol(token: Token, text: str) -> bool {

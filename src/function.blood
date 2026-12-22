@@ -9,11 +9,17 @@ fn check_binding(c: Compiler, token: Token, base: u64) fails { Problem } {
 }
 
 fn arguments(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
+    let level = c.calls.len()
+    if c.indexing {
+        let target = c.tokens[c.here-1].at
+        c.calls.push(OpenCall { target })
+    }
     c.here += 1
     let argc: u64 = 0
     if !symbol(c.tokens[c.here], ")") {
         loop {
             if argc == 32 { fail Problem { at: c.tokens[c.here].at, reason: "too many arguments" } }
+            if c.indexing { c.calls[level].parameter = argc }
             expression(mut c, 0, depth)?
             argc += 1
             if !symbol(c.tokens[c.here], ",") { break }
@@ -21,6 +27,7 @@ fn arguments(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
         }
     }
     require_symbol(mut c, ")")?
+    if c.indexing { let _ = c.calls.pop() }
     c.code.push(Instruction { op: .Call { argc }, at })
 }
 

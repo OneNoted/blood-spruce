@@ -1,0 +1,29 @@
+namespace spruce
+
+test "argument tracking follows actual parser nesting" {
+    let source = "fn sum(a,b,c){a+b+c} sum([1,2], len([\"a,b\", \"c\"])"
+    let active = active_call(source,source.len()) ?? { fail Problem { at:0, reason:"missing outer call" } }
+    assert active.name == "sum"
+    assert active.parameter == 1
+    assert active.parameters == ["a","b","c"]
+    let nested = active_call(source,source.len()-1) ?? { fail Problem { at:0, reason:"missing inner call" } }
+    assert nested.name == "len"
+    assert nested.parameter == 0
+    assert nested.builtin
+    let third = "$source, "
+    assert (active_call(third,third.len()) ?? active).parameter == 2
+}
+
+test "active call handles recursive and partial arguments" {
+    let source = "fn f(head, tail){ f(head+1, ta"
+    let active = active_call(source,source.len()) ?? { fail Problem { at:0, reason:"missing self call" } }
+    assert active.name == "f"
+    assert active.parameters == ["head","tail"]
+    assert active.parameter == 1
+}
+
+test "only direct known function calls have signatures" {
+    for s in ["fn f(", "let len=1; len(", "(fn(x){x})(", "len([])", "let n=1; (", "x(", "# len(", "len( # input"] {
+        assert active_call(s,s.len()) is .None
+    }
+}
