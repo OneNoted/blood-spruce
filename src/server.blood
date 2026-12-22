@@ -1,0 +1,34 @@
+namespace spruce
+
+fn handle_messages(mut server: Server, messages: [str]) -> Vec<str> {
+    let output: Vec<str> = []
+    for message in messages {
+        let response = rpc(mut server, message)
+        if response != "" { output.push(frame(response)) }
+        if server.phase == .Done || server.phase == .Aborted { break }
+    }
+    output
+}
+
+fn serve() -> u8 needs { std.sys.Stdio } {
+    let wire = new_wire()
+    let server = Server {}
+    try {
+        loop {
+            let buffer = std.bytes.Bytes.new()
+            if std.sys.Stdio.read_in(mut buffer)? == 0 {
+                if !idle(wire) { std.sys.Stdio.eprintln("incomplete language server request") }
+                return 1u8
+            }
+            let messages = feed(mut wire, buffer.view_of())?
+            for response in handle_messages(mut server, messages) {
+                std.sys.Stdio.write_out(response.bytes())?
+            }
+            if server.phase == .Done { return 0u8 }
+            if server.phase == .Aborted { return 1u8 }
+        }
+    } catch {
+        WireError { message } => { std.sys.Stdio.eprintln(message); 1u8 },
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("language server I/O failed"); 1u8 },
+    }
+}

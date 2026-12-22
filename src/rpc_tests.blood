@@ -38,3 +38,16 @@ test "malformed packets do not corrupt the state of the next request" {
     let _ = rpc(mut server,"{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}")
     assert server.phase == .Aborted
 }
+
+test "the stdio session stops at exit, even with more input in the buffer" {
+    let server = Server {}
+    let start = "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"id\":1}"
+    let stop = "{\"jsonrpc\":\"2.0\",\"method\":\"shutdown\",\"id\":2}"
+    let close = "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}"
+    let normal = handle_messages(mut server,[start,stop,close,start])
+    assert normal.len() == 2
+    assert normal[0] == frame(rpc_result("1",capabilities()))
+    assert normal[1] == frame(rpc_result("2","null"))
+    assert server.phase == .Done
+    assert usage().contains("spruce lsp")
+}
