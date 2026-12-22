@@ -1,0 +1,40 @@
+namespace spruce
+
+fn send_request(mut server: Server, id: str, method: str) -> str {
+    rpc(mut server,"{\"jsonrpc\":\"2.0\",\"method\":\"$method\",\"id\":$id}")
+}
+
+fn running_server() -> Server {
+    let server = Server {}
+    let _ = send_request(mut server,"0","initialize")
+    server
+}
+
+test "initialization and shutdown are ordered and request IDs round trip" {
+    let server = Server {}
+    assert send_request(mut server,"0","ping").contains("-32002")
+    assert send_request(mut server,"\"λ:2\"","initialize").contains("\"id\":\"λ:2\"")
+    assert server.phase == .Running
+    assert rpc(mut server,"{\"jsonrpc\":\"2.0\",\"method\":\"initialized\"}") == ""
+    assert send_request(mut server,"1","initialize").contains("-32600")
+    assert send_request(mut server,"-5","a/missingMethod").contains("-32601")
+    assert send_request(mut server,"3","shutdown") == "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":null}"
+    assert send_request(mut server,"4","shutdown").contains("-32600")
+    assert rpc(mut server,"{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}") == ""
+    assert server.phase == .Done
+}
+
+test "malformed packets do not corrupt the state of the next request" {
+    let server = running_server()
+    assert rpc(mut server,"{").contains("-32700")
+    for bad in ["null","[]","{}","{\"jsonrpc\":\"1\",\"method\":\"exit\"}"] {
+        assert rpc(mut server,bad).contains("-32600")
+    }
+    for id in ["{}", "false", "2.5"] {
+        assert send_request(mut server,id,"shutdown").contains("-32600")
+    }
+    assert rpc(mut server,"{\"jsonrpc\":\"2.0\",\"method\":\"unknown\"}") == ""
+    assert server.phase == .Running
+    let _ = rpc(mut server,"{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}")
+    assert server.phase == .Aborted
+}
