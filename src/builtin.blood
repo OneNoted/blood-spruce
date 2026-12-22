@@ -5,8 +5,8 @@ struct Arity { low: u64, high: u64 }
 fn builtin_arity(name: str) -> Option<Arity> {
     match name {
         "len" | "int" | "str" | "type" => .Some { value: Arity { low: 1, high: 1 } },
-        "append" | "split" | "join" => .Some { value: Arity { low: 2, high: 2 } },
-        "put" => .Some { value: Arity { low: 3, high: 3 } },
+        "has" | "append" | "split" | "join" => .Some { value: Arity { low: 2, high: 2 } },
+        "get" | "put" => .Some { value: Arity { low: 3, high: 3 } },
         "range" => .Some { value: Arity { low: 1, high: 3 } },
         _ => .None,
     }
@@ -32,6 +32,12 @@ fn invoke_builtin(name: str, args: [Value], at: u64) -> Value fails { Problem } 
         fail Problem { at, reason: "$name expects ${arity.low} to ${arity.high} arguments, got ${args.len()}" }
     }
     match name {
+        "get" | "has" => {
+            let fields = expect_dict(args[0], at)?
+            let found = field_value(fields, expect_text(args[1], at)?)
+            if name == "has" { return .Flag { on: found is .Some } }
+            found ?? args[2]
+        },
         "range" => range_values(args, at)?,
         "split" => split_fields(args[0], args[1], at)?,
         "join" => join_fields(args[0], args[1], at)?,

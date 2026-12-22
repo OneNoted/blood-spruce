@@ -8,15 +8,17 @@ fn boolean(value: Value, at: u64) -> bool fails { Problem } {
     fail Problem { at, reason: "expected a boolean" }
 }
 
+fn text_less(s: str, t: str) -> bool {
+    for i: u64 in 0..s.len().min(t.len()) {
+        if s.byte(i) != t.byte(i) { return s.byte(i) < t.byte(i) }
+    }
+    s.len() < t.len()
+}
+
 fn less(a: Value, b: Value, at: u64) -> bool fails { Problem } {
     if a is .Integer { n } { return n < integer(b, at)? }
     if a is .Text { s } {
-        if b is .Text { s: t } {
-            for i: u64 in 0..s.len().min(t.len()) {
-                if s.byte(i) != t.byte(i) { return s.byte(i) < t.byte(i) }
-            }
-            return s.len() < t.len()
-        }
+        if b is .Text { s: t } { return text_less(s, t) }
     }
     fail Problem { at, reason: "expected two integers or two strings" }
 }

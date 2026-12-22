@@ -61,3 +61,24 @@ fn collect_fields(mut stack: Vec<Value>, count: u64, at: u64) -> Value fails { P
     fields.sort_by_key(|field: Field| -> str { field.key })
     dictionary_value(fields, at)?
 }
+
+fn expect_dict(value: Value, at: u64) -> Vec<Field> fails { Problem } {
+    if value is .Dict { fields, .. } { return fields }
+    fail Problem { at, reason: "expected a dictionary" }
+}
+
+fn field_position(fields: [Field], key: str) -> u64 {
+    let low: u64 = 0
+    let high = fields.len()
+    while low < high {
+        let mid = low + (high - low) / 2
+        if text_less(fields[mid].key, key) { low = mid + 1 } else { high = mid }
+    }
+    low
+}
+
+fn field_value(fields: [Field], key: str) -> Option<Value> {
+    let i = field_position(fields, key)
+    if i < fields.len() && fields[i].key == key { return .Some { value: fields[i].value } }
+    .None
+}

@@ -28,3 +28,22 @@ test "nested dictionary and list sizes share one depth and byte budget" {
     let size = "var b = \"x\"; for i in range(18) { b=b+b; }"
     assert message("$size dict { \"seas\": [b,b], \"lakes\": [b,b] }").contains("1 MiB")
 }
+
+test "dictionary subscripts use exact text and nest with lists and calls" {
+    let source = "let d = dict { \"aa\":len, \"a\":[1,2], \"α\":nil, \"ä\":true, \"\":false };"
+    assert eval("$source d[\"aa\"](d[\"a\"])")? == "2"
+    assert eval("$source [d[\"a\"][1], d[\"ä\"], d[\"\"], d[\"α\"]]")? == "[2, true, false, nil]"
+    assert message("$source d[\"z\"]").contains("missing key \"z\"")
+    assert message("$source d[0]").contains("expected text")
+    assert message("dict {}[\"\\n\"]").contains("missing key \"\\n\"")
+}
+
+test "has and get distinguish missing keys from nil values" {
+    let s = "let d = dict {\"ab\": nil, \"d\": 4};"
+    assert eval("$s [has(d,\"ab\"), has(d,\"abc\"), has(dict {},\"ab\")]")? == "[true, false, false]"
+    assert eval("$s [get(d,\"ab\",1), get(d,\"a\",2), get(d,\"z\",3)]")? == "[nil, 2, 3]"
+    assert eval("$s let pick = get; pick(d,\"d\",0)")? == "4"
+    assert message("has([],\"x\")").contains("expected a dictionary")
+    assert message("get(dict {},1,false)").contains("expected text")
+    assert message("get(dict {},\"ab\")").contains("expects 3 arguments")
+}

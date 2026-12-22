@@ -33,6 +33,10 @@ fn lookup_index(index: i64, length: u64, at: u64) -> u64 fails { Problem } {
 }
 
 fn element(value: Value, index: Value, at: u64) -> Value fails { Problem } {
+    if value is .Dict { fields, .. } {
+        let key = expect_text(index, at)?
+        return field_value(fields, key) ?? { fail Problem { at, reason: "missing key ${quote(key)}" } }
+    }
     let n = integer(index, at)?
     match value {
         .List { items, .. } => items[lookup_index(n, items.len(), at)?],
