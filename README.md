@@ -85,3 +85,13 @@ mise run run -- eval 'let d = dict {"station":"North","depth":3}; to_json(put(d,
 ```
 
 The [dispatch script](examples/dispatch.spr) reports 33 shipped units across three regions and one pending order. Filter programs can read a document from a file or stdin. See the [dictionary and filter guide](docs/releases/v0.5.0.md) for missing fields, ordering, limits and a CSV pipeline using Quarry.
+
+## Modules
+
+```sh
+mise run run -- deps examples/ferry/trips.spr
+mise run run -- profile examples/ferry/trips.spr
+mise run run -- filter examples/ferry/plan.spr examples/ferry/requests.json
+```
+
+The [ferry planner](examples/ferry/plan.spr) imports sailing and pricing functions that share a single calendar. The [module guide](docs/releases/v0.6.0.md) covers private bindings, initialization order, cycle diagnostics and early returns.
