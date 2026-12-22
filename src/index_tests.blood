@@ -21,3 +21,23 @@ test "bounds failures point to the bracket" {
     assert (try compile("[1][]")) is .Err
     assert (try compile("[1][0")) is .Err
 }
+
+test "slices clamp their ends without mutating the source" {
+    assert eval("[1,2,3][:]")? == "[1, 2, 3]"
+    assert eval("let x = [2,3,5,7]; [x[-9:2], x[2:99], x[3:1], x]")? == "[[2, 3], [5, 7], [], [2, 3, 5, 7]]"
+    assert eval("[8,9][-1:][0]")? == "9"
+}
+
+test "text slices cut at scalar boundaries" {
+    assert eval("\"Å🛶久xy\"[1:-1]")? == "🛶久x"
+    assert eval("\"πx\"[-5:-1]")? == "π"
+    assert eval("\"abc\"[2:1]")? == ""
+    assert eval("\"\"[:]")? == ""
+}
+
+test "bounds run left to right exactly once and must be integers" {
+    assert eval("var i = 0; fn next() { i = i+1; i } let x = [1,2,3][next():next()]; [x,i]")? == "[[2], 2]"
+    assert (try eval("[1][nil:]")) is .Err
+    assert (try eval("[1][:false]")) is .Err
+    assert (try compile("[1][::]")) is .Err
+}

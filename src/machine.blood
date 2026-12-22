@@ -7,6 +7,7 @@ enum Op {
     Return,
     List { count: u64 },
     Index,
+    Slice { start: bool, end: bool },
     Print,
     Discard,
     Bind,
@@ -139,6 +140,7 @@ fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>, mut pro
                 base_slot = frame.base
                 pc = frame.resume
             },
+            .Slice { start, end } => slice_stack(mut stack, start, end, at)?,
             .Index => {
                 let index = pop(mut stack, at)?
                 let value = pop(mut stack, at)?
