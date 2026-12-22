@@ -58,6 +58,11 @@ fn collect_fields(mut stack: Vec<Value>, count: u64, at: u64) -> Value fails { P
         fields.push(Field { key, value: stack[pos+1] })
     }
     while stack.len() > start { let _ = stack.pop() }
+    sorted_dictionary(fields, at)?
+}
+
+fn sorted_dictionary(input: Vec<Field>, at: u64) -> Value fails { Problem } {
+    let fields = input
     fields.sort_by_key(|field: Field| -> str { field.key })
     dictionary_value(fields, at)?
 }

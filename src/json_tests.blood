@@ -1,0 +1,27 @@
+namespace spruce
+
+test "JSON arrays, booleans and objects become native Spruce values" {
+    let source = "{\"open\":[true,false,null],\"高\":{\"depth\":-7}}"
+    let prefix = "let data = parse_json(${quote(source)});"
+    assert eval("$prefix data[\"高\"][\"depth\"]")? == "-7"
+    assert eval("$prefix data")? == "dict {\"open\": [true, false, nil], \"高\": dict {\"depth\": -7}}"
+    assert eval("parse_json(\"  [0,-0,9223372036854775807,-9223372036854775808]  \")")? == "[0, 0, 9223372036854775807, -9223372036854775808]"
+}
+
+test "JSON string escapes are decoded exactly once before key checks" {
+    let source = "{\"\\u0061\":\"\\ud83c\\udf0a\\nwater\",\"b\":\"\\\\n\"}"
+    assert eval("parse_json(${quote(source)})[\"a\"]")? == "🌊\nwater"
+    assert eval("parse_json(${quote(source)})[\"b\"]")? == "\\n"
+    let duplicate = "{\"a\":1,\"\\u0061\":2}"
+    assert message("parse_json(${quote(duplicate)})").contains("duplicate key")
+}
+
+test "malformed and unsupported JSON have distinct errors at the call site" {
+    assert message("parse_json(\"[0,]\")").contains("JSON byte 3")
+    assert message("parse_json(\"1.25\")").contains("integer")
+    assert message("parse_json(\"1e2\")").contains("integer")
+    assert message("parse_json(\"9223372036854775808\")").contains("out of range")
+    assert message("parse_json(nil)").contains("expected text")
+    let many = "var s = \"0\"; for i in range(65) { s=\"[\"+s+\"]\"; } parse_json(s)"
+    assert message(many).contains("nested too deeply")
+}

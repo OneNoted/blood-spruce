@@ -1,0 +1,42 @@
+namespace spruce
+
+fn parse_document(text: str, at: u64) -> Value fails { Problem } {
+    try {
+        let root = std.json.decode<std.json.Value>(text)?
+        decode_node(root, at, 0)?
+    } catch {
+        std.json.Bad { at: offset, message, .. } => {
+            fail Problem { at, reason: "JSON byte $offset: $message" }
+        },
+    }
+}
+
+fn decode_node(node: std.json.Value, at: u64, depth: u64) -> Value fails { Problem } {
+    match node {
+        .Null => Value.Nil,
+        .Bool(on) => Value.Flag { on },
+        .Number(number) => {
+            let text = number.text
+            if text.contains(".") || text.contains("e") || text.contains("E") {
+                fail Problem { at, reason: "expected a JSON integer, found $text" }
+            }
+            Value.Integer { n: decimal(text, at)? }
+        },
+        .Str(s) => Value.Text { s },
+        .List(items) => {
+            if depth >= 64 { fail Problem { at, reason: "JSON nested too deeply" } }
+            let values: Vec<Value> = []
+            for item in items { values.push(decode_node(item, at, depth+1)?) }
+            list_value(values, at)?
+        },
+        .Object { keys, values } => {
+            if depth >= 64 { fail Problem { at, reason: "JSON nested too deeply" } }
+            let fields: Vec<Field> = []
+            for i: u64 in 0..keys.len() {
+                let value = decode_node(values[i], at, depth+1)?
+                fields.push(Field { key: keys[i], value })
+            }
+            sorted_dictionary(fields, at)?
+        },
+    }
+}
