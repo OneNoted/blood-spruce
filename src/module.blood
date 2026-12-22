@@ -1,0 +1,49 @@
+namespace spruce
+
+struct Import { name: str, alias: str, at: u64 }
+
+struct Module {
+    name: str
+    source: str
+    start: u64
+    tokens: Vec<Token>
+    body: u64
+    links: Vec<Import>
+}
+
+fn offset_tokens(source: str, start: u64) -> Vec<Token> fails { Problem } {
+    try {
+        let tokens = scan(source)?
+        if start == 0 { return tokens }
+        for i: u64 in 0..tokens.len() { tokens[i].at += start }
+        tokens
+    } catch {
+        Problem { at, reason, .. } => { fail Problem { at: start + at, reason } },
+    }
+}
+
+fn module_source(name: str, source: str, start: u64) -> Module fails { Problem } {
+    let c = Compiler { tokens: offset_tokens(source, start)? }
+    let links: Vec<Import> = []
+    while word(c.tokens[c.here], "import") {
+        c.here += 1
+        let target = c.tokens[c.here]
+        if !name_token(target) { fail Problem { at: target.at, reason: "expected a sibling module name" } }
+        c.here += 1
+        let alias = target
+        if word(c.tokens[c.here], "as") {
+            c.here += 1
+            alias = c.tokens[c.here]
+            c.here += 1
+        }
+        check_binding(c, alias, 0)?
+        require_symbol(mut c, ";")?
+        links.push(Import { name: target.text, alias: alias.text, at: target.at })
+        c.names.push(Local { name: alias.text, writable: false })
+    }
+    for i in c.here..c.tokens.len() {
+        let token = c.tokens[i]
+        if word(token, "import") { fail Problem { at: token.at, reason: "imports must precede the module body" } }
+    }
+    Module { name, source, start, tokens: c.tokens, body: c.here, links }
+}

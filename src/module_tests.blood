@@ -1,0 +1,33 @@
+namespace spruce
+
+test "a module collects sibling imports without treating comments or quoted data as dependencies" {
+    let source = "# import phantom;\nimport timetable;\nimport fares as fee;\nlet msg = \"import ghost;\"; fee"
+    let file = module_source("journey",source,16)?
+    assert file.links.len() == 2
+    assert file.links[0].name == "timetable"
+    assert file.links[0].alias == "timetable"
+    assert file.links[1].name == "fares"
+    assert file.links[1].alias == "fee"
+    assert file.links[0].at == 16 + 25
+    assert file.tokens[file.body].text == "let"
+    assert file.tokens[file.tokens.len()-1].at == 16 + source.len()
+}
+
+test "imports must precede the body and have unique local names" {
+    for s in ["import;", "import x as ;", "import y", "import x as if;", "import a; import b as a;",
+              "import ../s;", "import \"file.spr\";", "let n=1; import t;", "fn f(){import t;}"] {
+        assert (try module_source("bad",s,0)) is .Err
+    }
+    let file = module_source("ok","import util as a; import util as b;",0)?
+    assert file.links.len() == 2
+    assert file.tokens[file.body].kind == Kind.End
+}
+
+test "one file cannot borrow another file's diagnostic span" {
+    if (try module_source("broken","import x; @",300)) is .Err { error } {
+        assert error.at == 310
+    } else { assert false }
+    if (try module_source("broken","import x as ",300)) is .Err { error } {
+        assert error.at == 312
+    } else { assert false }
+}
