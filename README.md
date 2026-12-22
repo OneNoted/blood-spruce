@@ -66,3 +66,13 @@ mise run oracle
 ```
 
 The first command prints 13. The [sieve](examples/primes.spr) chains closures together to reject composite numbers. The [function guide](docs/releases/v0.3.0.md) covers captured variables, call limits and interpretation of the profiler's instruction counts.
+
+## Lists and text
+
+```sh
+mise run run -- eval 'let xs = range(7, 0, -2); [xs[-1], xs[1:3], put(xs, 0, 9)]'
+mise run run -- eval 'var t = 0; for n in split("9,-3,8", ",") { t = t + int(n); } t'
+mise run run -- run examples/tides.spr
+```
+
+The first expression returns `[1, [5, 3], [9, 5, 3, 1]]`. The second sums three signed fields to get 14. The [tide table](examples/tides.spr) finds the longest open interval at each station. Read the [sequence guide](docs/releases/v0.4.0.md) for indexing, loop bindings and builtins.
