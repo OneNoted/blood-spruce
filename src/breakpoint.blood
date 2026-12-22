@@ -1,0 +1,33 @@
+namespace spruce
+
+struct DebugFile {
+    source: Source
+    map: TextMap
+    stops: Vec<Option<u64>> = []
+}
+
+fn debug_file(listing: Listing, source: Source) -> DebugFile {
+    let file = DebugFile { source, map:text_map(source.text) }
+    for i: u64 in 0..file.map.lines.len() { file.stops.push(.None) }
+    for site in listing.sites {
+        if site.call || site.at < source.start || site.at - source.start >= source.text.len() { continue }
+        let line = point(file.map,site.at-source.start).line
+        if file.stops[line] is .None { file.stops[line] = .Some { value:site.pc } }
+    }
+    file
+}
+
+fn set_break(mut debug: Debugger, file: DebugFile, line: u64, enabled: bool) -> bool {
+    if line == 0 || line > file.stops.len() { return false }
+    if file.stops[line-1] is .Some { value } {
+        debug.breaks[value] = enabled
+        return true
+    }
+    false
+}
+
+fn clear_breaks(mut debug: Debugger, file: DebugFile) {
+    for stop in file.stops {
+        if stop is .Some { value } { debug.breaks[value] = false }
+    }
+}

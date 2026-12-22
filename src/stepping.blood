@@ -4,18 +4,20 @@ namespace spruce
 enum Motion { Into, Over, Out, Go }
 
 @derive(Copy, Eq)
-enum Halt { Entry, Step, Exit, Fault }
+enum Halt { Entry, Step, Breakpoint, Exit, Fault }
 
 struct Debugger {
     listing: Listing
     vm: Machine = Machine {}
     limit: u64
+    breaks: Vec<bool> = []
     halt: Halt = .Entry
 }
 
 fn debugger(listing: Listing, limit: u64) -> Debugger {
     let debug = Debugger { listing, limit }
     for i: u64 in 0..listing.code.len() { debug.vm.boundaries.push(false) }
+    debug.breaks = debug.vm.boundaries
     for site in listing.sites {
         if !site.call { debug.vm.boundaries[site.pc] = true }
     }
@@ -52,6 +54,7 @@ fn run_until(mut debug: Debugger, motion: Motion) -> Halt fails { Problem } {
         if debug.vm.steps >= debug.limit {
             fail Problem { at:debug.listing.code[debug.vm.pc].at, reason:"instruction limit reached", frames:debug.vm.calls }
         }
+        if debug.breaks[debug.vm.pc] { return .Breakpoint }
         let depth = debug.vm.calls.len()
         if motion == Motion.Into || (motion == Motion.Over && depth <= from) || (motion == Motion.Out && depth < from) {
             return .Step
