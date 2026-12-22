@@ -1,0 +1,47 @@
+namespace spruce
+
+test "debug maps preserve declaration order, loop locals and call operands" {
+    let source = "let a=3;\nfn add(b) {\n  let c=a+b;\n  c\n}\nfor x in [4] {\n  print add(x);\n}\na"
+    let file = module_source("main",source,0)?
+    let listing = link_program([file],true)?
+    let plain = link_program([file],false)?
+    assert plain.sites.len() == 0
+    assert plain.code.len() == listing.code.len()
+    let traced = run_code(listing.code)?
+    assert traced.output == "7\n"
+    assert traced.steps == run_code(plain.code)?.steps
+    assert listing.sites.len() == 8
+    let expected = ["let","fn","let","c","for","print","(","a"]
+    for i: u64 in 0..expected.len() {
+        let site = listing.sites[i]
+        if i > 0 { assert site.pc > listing.sites[i-1].pc }
+        assert source[site.at..site.at+expected[i].len()] == expected[i]
+        assert site.call == (i == 6)
+    }
+    let inside = listing.sites[3].names
+    assert inside.len() == 4 && inside[0].name == "a"
+    assert inside[1].name == "add" && inside[2].name == "b" && inside[3].name == "c"
+    let call = listing.sites[6]
+    assert listing.code[call.pc].op is .Call
+    assert call.names[2].name == "x"
+    assert listing.sites[7].names.len() == 2
+}
+
+test "linked initializers have their own offset spaces and hidden slots" {
+    let main = module_source("main","import lib as inc;\ninc(1)",0)?
+    let lib = module_source("lib","fn add(x){x+1}\nadd",30)?
+    let listing = link_program([main,lib],true)?
+    assert listing.sites[0].at == 30
+    assert listing.sites[1].at == 40
+    assert listing.sites[3].at == 19
+    assert listing.sites[3].names[0].name == ""
+    assert listing.sites[3].names[1].name == "inc"
+    assert display(run_code(listing.code)?.value) == "2"
+}
+
+test "empty blocks and implicit returns have no statement stop" {
+    let mod = module_source("main","fn noop(){}\nnoop();",0)?
+    let listing = link_program([mod],true)?
+    assert listing.sites.len() == 3
+    assert listing.sites[2].call
+}

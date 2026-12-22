@@ -7,6 +7,8 @@ struct Compiler {
     functions: u64 = 0
     code: Vec<Instruction> = []
     names: Vec<Local> = []
+    debugging: bool = false
+    sites: Vec<Site> = []
     indexing: bool = false
     marks: Vec<Occurrence> = []
     probed: bool = false

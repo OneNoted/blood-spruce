@@ -28,6 +28,7 @@ fn arguments(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
     }
     require_symbol(mut c, ")")?
     if c.indexing { let _ = c.calls.pop() }
+    mark_site(mut c, at, true)
     c.code.push(Instruction { op: .Call { argc }, at })
 }
 

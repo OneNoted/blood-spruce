@@ -106,11 +106,15 @@ fn module_body(mut c: Compiler, base: u64) -> u64 fails { Problem } {
 }
 
 fn link_modules(files: [Module]) -> Vec<Instruction> fails { Problem } {
+    link_program(files,false)?.code
+}
+
+fn link_program(files: [Module], debugging: bool) -> Listing fails { Problem } {
     let order = module_order(files)?
-    let code: Vec<Instruction> = []
+    let listing = Listing {}
     for pos: u64 in 0..order.len() {
         let file = files[order[pos]]
-        let c = Compiler { tokens: file.tokens, here: file.body, code }
+        let c = Compiler { tokens: file.tokens, here: file.body, code: listing.code, debugging, sites: listing.sites }
         for i: u64 in 0..pos { c.names.push(Local { name: "", writable: false }) }
         for link in file.links {
             if c.names.len() >= 256 { fail Problem { at: link.at, reason: "too many local bindings" } }
@@ -123,7 +127,7 @@ fn link_modules(files: [Module]) -> Vec<Instruction> fails { Problem } {
         }
         let end = module_body(mut c, pos)?
         if pos + 1 < order.len() { c.code.push(Instruction { op: .Bind, at: end }) }
-        code = c.code
+        listing = Listing { code: c.code, sites: c.sites }
     }
-    code
+    listing
 }

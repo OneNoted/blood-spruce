@@ -1,0 +1,19 @@
+namespace spruce
+
+struct Site {
+    pc: u64
+    at: u64
+    names: Vec<Local>
+    call: bool
+}
+
+struct Listing {
+    code: Vec<Instruction> = []
+    sites: Vec<Site> = []
+}
+
+fn mark_site(mut c: Compiler, at: u64, call: bool) {
+    if !c.debugging { return }
+    let pc = c.code.len()
+    c.sites.push(Site { pc, at, names:c.names, call })
+}

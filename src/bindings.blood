@@ -68,6 +68,11 @@ fn sequence_in(mut c: Compiler, base: u64, depth: u64) -> bool fails { Problem }
     loop {
         let token = c.tokens[c.here]
         let at = token.at
+        if token.kind == Kind.End || symbol(token, "}") {
+            c.code.push(constant(Value.Nil, at))
+            break
+        }
+        mark_site(mut c, at, false)
         if word(token, "let") || word(token, "var") {
             declaration(mut c, base, depth)?
         } else if word(token, "return") {
@@ -91,9 +96,6 @@ fn sequence_in(mut c: Compiler, base: u64, depth: u64) -> bool fails { Problem }
             expression(mut c, 0, depth)?
             require_symbol(mut c, ";")?
             c.code.push(Instruction { op: .Print, at })
-        } else if token.kind == Kind.End || symbol(token, "}") {
-            c.code.push(constant(Value.Nil, at))
-            break
         } else {
             if word(token, "if") {
                 c.here += 1
