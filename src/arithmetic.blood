@@ -34,6 +34,11 @@ fn join_text(a: str, b: str, at: u64) -> str fails { Problem } {
 }
 
 fn calculate(kind: Arithmetic, a: Value, b: Value, at: u64) -> Value fails { Problem } {
+    if kind == Arithmetic.Add && a is .List { items, .. } {
+        let right = list_items(b, at)?
+        for item in right { items.push(item) }
+        return list_value(items, at)?
+    }
     if kind == Arithmetic.Add && a is .Text { s } {
         if b is .Text { s: t } {
             return .Text { s: join_text(s, t, at)? }

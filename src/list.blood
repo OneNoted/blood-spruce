@@ -43,3 +43,21 @@ fn list_value(items: Vec<Value>, at: u64) -> Value fails { Problem } {
     }
     Value.List { items, bytes, depth }
 }
+
+fn list_items(value: Value, at: u64) -> Vec<Value> fails { Problem } {
+    if value is .List { items, .. } { return items }
+    fail Problem { at, reason: "expected a list" }
+}
+
+fn append_value(value: Value, item: Value, at: u64) -> Value fails { Problem } {
+    let items = list_items(value, at)?
+    items.push(item)
+    list_value(items, at)?
+}
+
+fn replace_value(value: Value, index: Value, item: Value, at: u64) -> Value fails { Problem } {
+    let items = list_items(value, at)?
+    let i = lookup_index(integer(index, at)?, items.len(), at)?
+    items[i] = item
+    list_value(items, at)?
+}

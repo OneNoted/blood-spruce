@@ -3,6 +3,8 @@ namespace spruce
 fn builtin_arity(name: str) -> Option<u64> {
     match name {
         "len" | "str" | "type" => .Some { value: 1 },
+        "append" => .Some { value: 2 },
+        "put" => .Some { value: 3 },
         _ => .None,
     }
 }
@@ -22,6 +24,8 @@ fn invoke_builtin(name: str, args: [Value], at: u64) -> Value fails { Problem } 
     let arity = builtin_arity(name) ?? { fail Problem { at, reason: "unknown builtin" } }
     check_arity(name, arity, args.len(), at)?
     match name {
+        "append" => append_value(args[0], args[1], at)?,
+        "put" => replace_value(args[0], args[1], args[2], at)?,
         "len" => Value.Integer { n: extent(args[0], at)?.to_i64() },
         "str" => Value.Text { s: display(args[0]) },
         "type" => Value.Text { s: type_name(args[0]) },

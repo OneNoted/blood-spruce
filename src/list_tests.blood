@@ -26,3 +26,25 @@ test "repeated nesting and list doubling respect size limits" {
     let repeated = "var xs = [true]; var i = 0; while i < 20 { xs = [xs, xs]; i = i+1; }"
     assert message(repeated).contains("list exceeds 1 MiB")
 }
+
+test "concatenation and append do not mutate their inputs" {
+    let source = "let a = [1]; let b = append(a,2); let c = b + [3,4];"
+    assert eval("$source [a,b,c]")? == "[[1], [1, 2], [1, 2, 3, 4]]"
+    assert eval("append([1],[2,3])")? == "[1, [2, 3]]"
+    assert eval("[]+[]")? == "[]"
+    assert (try eval("[1]+2")) is .Err
+}
+
+test "put copies a list and rejects out of bounds writes" {
+    assert eval("let src = [1,2,3]; let dst = put(src,-1,42); [src,dst]")? == "[[1, 2, 3], [1, 2, 42]]"
+    assert (try eval("put([],0,42)")) is .Err
+    assert (try eval("put([1],1,2)")) is .Err
+    assert (try eval("append(\"a\",1)")) is .Err
+    assert (try eval("put([1],true,nil)")) is .Err
+    assert (try eval("append([1])")) is .Err
+}
+
+test "functions can build a list incrementally" {
+    let source = "fn series(n) { var xs = []; var i = 1; while i <= n { xs = append(xs,i*i); i = i+1; } xs }"
+    assert eval("$source series(5)")? == "[1, 4, 9, 16, 25]"
+}
