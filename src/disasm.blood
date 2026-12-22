@@ -22,6 +22,7 @@ fn mnemonic(op: Op) -> str {
         .Function { name, arity, end, .. } => "fn $name/$arity until $end",
         .Slice { start, end } => "slice $start $end",
         .Index => "index",
+        .Dict { count } => "dict $count",
         .List { count } => "list $count",
         .Call { argc } => "call $argc",
         .Return => "return",

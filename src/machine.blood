@@ -5,6 +5,7 @@ enum Op {
     Function { name: str, arity: u64, end: u64, plan: CapturePlan },
     Call { argc: u64 },
     Return,
+    Dict { count: u64 },
     List { count: u64 },
     Index,
     Slice { start: bool, end: bool },
@@ -150,6 +151,10 @@ fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>, mut pro
                 let index = pop(mut stack, at)?
                 let value = pop(mut stack, at)?
                 stack.push(element(value, index, at)?)
+            },
+            .Dict { count } => {
+                let value = collect_fields(mut stack, count, at)?
+                stack.push(value)
             },
             .List { count } => {
                 if count > stack.len() { fail Problem { at, reason: "missing list items" } }

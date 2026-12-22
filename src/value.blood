@@ -4,6 +4,7 @@ namespace spruce
 enum Value {
     Nil,
     Builtin { name: str },
+    Dict { fields: Vec<Field>, bytes: u64, depth: u64 },
     List { items: Vec<Value>, bytes: u64, depth: u64 },
     Function { name: str, arity: u64, entry: u64, id: u64, width: u64, captured: Vec<Capture> },
     Flag { on: bool },
@@ -15,6 +16,7 @@ fn display(value: Value) -> str {
     match value {
         .Nil => "nil",
         .Builtin { name } => "<builtin $name>",
+        .Dict { fields, .. } => dictionary_text(fields),
         .List { items, .. } => list_text(items),
         .Function { name, arity, .. } => "<fn $name/$arity>",
         .Flag { on } => if on { "true" } else { "false" },

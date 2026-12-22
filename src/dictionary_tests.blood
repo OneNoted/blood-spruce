@@ -1,0 +1,30 @@
+namespace spruce
+
+test "dictionary display and equality ignore insertion order" {
+    assert eval("dict {}")? == "dict {}"
+    let source = "let d = dict { \"å\": [2,3], \"b\": nil, \"a\": \"ok\", };"
+    assert eval("$source d")? == "dict {\"a\": \"ok\", \"b\": nil, \"å\": [2, 3]}"
+    assert eval("$source d == dict { \"a\": \"ok\", \"å\": [2,3], \"b\": nil }")? == "true"
+    assert eval("$source [d != dict {}, type(d), len(d)]")? == "[true, \"dict\", 3]"
+}
+
+test "keys and values are expressions evaluated from left to right" {
+    let source = "var i = 0; fn next() { i = i+1; i }"
+    let pair = "dict { str(next()): next(), str(next()): next() }"
+    assert eval("$source $pair")? == "dict {\"1\": 2, \"3\": 4}"
+    assert eval("dict { \"\": dict { \"x\\ny\": [1] } }")? == "dict {\"\": dict {\"x\\ny\": [1]}}"
+}
+
+test "invalid dictionary syntax and repeated or nontext keys fail" {
+    assert (try compile("dict {\"x\" 1}")) is .Err
+    assert (try compile("dict {\"y\":}")) is .Err
+    assert (try compile("dict {\"x\":1")) is .Err
+    assert message("dict {\"x\":1, \"x\"+\"\":2}").contains("duplicate key")
+    assert message("dict {3:1}").contains("expected text")
+}
+
+test "nested dictionary and list sizes share one depth and byte budget" {
+    assert (try eval("var a = []; for n in range(32) { a = [dict {\"a\":a}]; } a")) is .Err
+    let size = "var b = \"x\"; for i in range(18) { b=b+b; }"
+    assert message("$size dict { \"seas\": [b,b], \"lakes\": [b,b] }").contains("1 MiB")
+}

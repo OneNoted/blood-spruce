@@ -17,6 +17,7 @@ fn type_name(value: Value) -> str {
         .Integer { .. } => "int",
         .Flag { .. } => "bool",
         .Text { .. } => "text",
+        .Dict { .. } => "dict",
         .List { .. } => "list",
         .Function { .. } | .Builtin { .. } => "function",
         .Nil => "nil",
@@ -36,7 +37,10 @@ fn invoke_builtin(name: str, args: [Value], at: u64) -> Value fails { Problem } 
         "join" => join_fields(args[0], args[1], at)?,
         "append" => append_value(args[0], args[1], at)?,
         "put" => replace_value(args[0], args[1], args[2], at)?,
-        "len" => Value.Integer { n: extent(args[0], at)?.to_i64() },
+        "len" => {
+            if args[0] is .Dict { fields, .. } { return .Integer { n: fields.len().to_i64() } }
+            Value.Integer { n: extent(args[0], at)?.to_i64() }
+        },
         "int" => Value.Integer { n: decimal(expect_text(args[0], at)?, at)? },
         "str" => Value.Text { s: display(args[0]) },
         "type" => Value.Text { s: type_name(args[0]) },
