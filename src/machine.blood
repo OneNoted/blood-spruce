@@ -83,6 +83,7 @@ struct Machine {
     fault: Option<Problem> = .None
     boundaries: Vec<bool> = []
     statement: u64 = 0
+    inspecting: bool = false
 }
 
 fn run_profiled(code: [Instruction], budget: u64, mut profile: Profile) -> Report fails { Problem } {
@@ -135,6 +136,7 @@ fn dispatch(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: u6
                 let height = vm.stack.len() - argc - 1
                 let target = vm.stack[height]
                 if target is .Function { name, arity, entry, width, captured, .. } {
+                    if vm.inspecting { fail Problem { at, reason: "a watch cannot call program functions" } }
                     if vm.calls.len() == 256 { fail Problem { at, reason: "call limit reached" } }
                     check_arity(name, arity, argc, at)?
                     if entry >= code.len() { fail Problem { at, reason: "invalid function entry" } }

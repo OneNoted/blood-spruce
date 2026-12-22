@@ -1,0 +1,29 @@
+namespace spruce
+
+fn watch(debug: Debugger, index: u64, expr: str) -> Value fails { Problem } {
+    if debug_frame(debug,index) is .None { fail Problem { at:0, reason:"no such frame" } }
+    if expr.len() > 4096 { fail Problem { at:0, reason:"watch exceeds 4 KiB" } }
+    let c = Compiler { tokens:scan(expr)? }
+    let vm = Machine { inspecting:true }
+    for variable in frame_locals(debug,index) {
+        c.names.push(Local { name:variable.name, writable:false })
+        vm.locals.push(Slot.Direct { value:variable.value })
+    }
+    expression(mut c,0,0)?
+    if c.tokens[c.here].kind != Kind.End {
+        fail Problem { at:c.tokens[c.here].at, reason:"expected one watch expression" }
+    }
+    for instruction in c.code {
+        match instruction.op {
+            .Print | .Bind | .Discard | .BeginLoop { .. } | .BeginFor { .. } | .Store { .. } | .Function { .. } => {
+                fail Problem { at:instruction.at, reason:"watches only support expressions" }
+            },
+            _ => {},
+        }
+    }
+    let profile = Profile {}
+    if !advance_to(c.code,mut vm,mut profile,10000)? {
+        fail Problem { at:c.code[vm.pc].at, reason:"watch instruction limit reached" }
+    }
+    vm.stack[0]
+}

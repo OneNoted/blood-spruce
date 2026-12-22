@@ -1,0 +1,37 @@
+namespace spruce
+
+test "watch a paused call using its own bindings and a different caller" {
+    let source = "let data=dict {\"names\":[\"Tess\",\"Lin\"]}; fn size(data){\n len(data)\n} size(data[\"names\"])"
+    let d = sample_debug(source)?
+    assert set_break(mut d,debug_file(d.listing,Source { path:"demo",text:source }),2,true)
+    assert proceed(mut d,.Go) == Halt.Breakpoint
+    let at = d.vm.steps
+    assert display(watch(d,0,"len(data) + len(data[0])")?) == "6"
+    assert display(watch(d,1,"data[\"names\"][-1]")?) == "Lin"
+    assert display(watch(d,0,"if len(data)>1 {data[0]} else {nil}")?) == "Tess"
+    assert display(watch(d,1,"type(size)")?) == "function"
+    assert (try watch(d,1,"noSuchName")) is .Err
+    assert (try watch(d,2,"1")) is .Err
+    assert d.vm.steps == at && d.vm.output == ""
+    assert proceed(mut d,.Go) == Halt.Exit
+    assert (try watch(d,0,"3")) is .Err
+}
+
+test "a watch cannot execute program code even through an alias or a list" {
+    let source = "var n=1; fn touch(){n=n+1;print n;n} let xs=[touch];\nn"
+    let d = sample_debug(source)?
+    assert set_break(mut d,debug_file(d.listing,Source { path:"demo",text:source }),2,true)
+    assert proceed(mut d,.Go) == Halt.Breakpoint
+    for expr in ["touch()","xs[0]()","{n=8; n}","{print 1; n}","fn(){1}","n;touch()","{while true {}}","{let x=2; x}","1/0"] {
+        assert (try watch(d,0,expr)) is .Err
+    }
+    assert d.vm.output == "" && display(watch(d,0,"n")?) == "1"
+    assert proceed(mut d,.Go) == Halt.Exit && display(d.vm.stack[0]) == "1"
+}
+
+test "a trap leaves enough state to evaluate and explain the error" {
+    let d = sample_debug("let n=3; 2/(n-3)")?
+    assert proceed(mut d,.Go) == Halt.Fault
+    assert display(watch(d,0,"n-3")?) == "0"
+    assert d.halt == Halt.Fault && (try watch(d,0,"n=1")) is .Err
+}
