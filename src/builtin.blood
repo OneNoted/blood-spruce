@@ -1,10 +1,13 @@
 namespace spruce
 
-fn builtin_arity(name: str) -> Option<u64> {
+struct Arity { low: u64, high: u64 }
+
+fn builtin_arity(name: str) -> Option<Arity> {
     match name {
-        "len" | "str" | "type" => .Some { value: 1 },
-        "append" => .Some { value: 2 },
-        "put" => .Some { value: 3 },
+        "len" | "str" | "type" => .Some { value: Arity { low: 1, high: 1 } },
+        "append" => .Some { value: Arity { low: 2, high: 2 } },
+        "put" => .Some { value: Arity { low: 3, high: 3 } },
+        "range" => .Some { value: Arity { low: 1, high: 3 } },
         _ => .None,
     }
 }
@@ -22,8 +25,13 @@ fn type_name(value: Value) -> str {
 
 fn invoke_builtin(name: str, args: [Value], at: u64) -> Value fails { Problem } {
     let arity = builtin_arity(name) ?? { fail Problem { at, reason: "unknown builtin" } }
-    check_arity(name, arity, args.len(), at)?
+    if arity.low == arity.high {
+        check_arity(name, arity.low, args.len(), at)?
+    } else if args.len() < arity.low || args.len() > arity.high {
+        fail Problem { at, reason: "$name expects ${arity.low} to ${arity.high} arguments, got ${args.len()}" }
+    }
     match name {
+        "range" => range_values(args, at)?,
         "append" => append_value(args[0], args[1], at)?,
         "put" => replace_value(args[0], args[1], args[2], at)?,
         "len" => Value.Integer { n: extent(args[0], at)?.to_i64() },

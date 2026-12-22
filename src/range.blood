@@ -1,0 +1,29 @@
+namespace spruce
+
+fn span(low: i64, high: i64) -> u64 {
+    if low < 0 && high >= 0 {
+        return (-(low + 1)).to_u64() + 1 + high.to_u64()
+    }
+    (high - low).to_u64()
+}
+
+fn range_values(args: [Value], at: u64) -> Value fails { Problem } {
+    let start = if args.len() == 1 { 0i64 } else { integer(args[0], at)? }
+    let stop = integer(args[if args.len() == 1 { 0 } else { 1 }], at)?
+    let step = if args.len() == 3 { integer(args[2], at)? } else { 1i64 }
+    if step == 0 { fail Problem { at, reason: "range has a zero step" } }
+    let items: Vec<Value> = []
+    if (step > 0 && start < stop) || (step < 0 && start > stop) {
+        let distance = if step > 0 { span(start, stop) } else { span(stop, start) }
+        let stride = if step > 0 { step.to_u64() } else { span(step, 0) }
+        let last = (distance - 1) / stride
+        if last >= 65536 { fail Problem { at, reason: "range exceeds 65536 elements" } }
+        let n = start
+        items.push(Value.Integer { n })
+        for i: u64 in 0..last {
+            n += step
+            items.push(Value.Integer { n })
+        }
+    }
+    list_value(items, at)?
+}
