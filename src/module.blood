@@ -4,7 +4,6 @@ struct Import { name: str, alias: str, at: u64 }
 
 struct Module {
     name: str
-    source: str
     start: u64
     tokens: Vec<Token>
     body: u64
@@ -45,7 +44,7 @@ fn module_source(name: str, source: str, start: u64) -> Module fails { Problem }
         let token = c.tokens[i]
         if word(token, "import") { fail Problem { at: token.at, reason: "imports must precede the module body" } }
     }
-    Module { name, source, start, tokens: c.tokens, body: c.here, links }
+    Module { name, start, tokens: c.tokens, body: c.here, links }
 }
 
 const MODULE_LIMIT: u64 = 64

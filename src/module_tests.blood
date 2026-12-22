@@ -95,3 +95,29 @@ test "import graph siblings have disjoint lexical scopes and no shared operand r
     let broken = module_source("b","a + 3",200)?
     assert (try link_modules([a,b,broken])) is .Err
 }
+
+test "a linked error traces through three original sources" {
+    let a = "import route;\nroute(0)"
+    let b = "import fare;\nfn trip(n) { fare(n) } trip"
+    let c = "fn ticket(n) {\n  100 / n\n} ticket"
+    let files = [Source { path:"app.spr", text:a }, Source { path:"route.spr", text:b, start:100 }, Source { path:"fare.spr", text:c, start:200 }]
+    let code = link_modules([module_source("app",a,0)?,module_source("route",b,100)?,module_source("fare",c,200)?])?
+    if (try run_code(code)) is .Err { error } {
+        let out = source_problem(files, error.at, error.reason, error.frames)
+        assert out.contains("fare.spr:2:7:")
+        assert out.contains("  100 / n\n      ^")
+        assert out.contains("at ticket (route.spr:2:18)")
+        assert out.contains("at trip (app.spr:2:6)")
+    } else { assert false }
+}
+
+test "profile sites distinguish same-named functions and offsets in separate files" {
+    let s = "import a; import b; a()+b()"
+    let t = "fn run() { 1 } run"
+    let files = [Source { path:"main.spr",text:s },Source { path:"a.spr",text:t,start:100 },Source { path:"b.spr",text:t,start:200 }]
+    let code = link_modules([module_source("main",s,0)?,module_source("a",t,100)?,module_source("b",t,200)?])?
+    let out = source_profile(files, measure(code)?)
+    assert out.contains("a.spr:1:4\trun")
+    assert out.contains("b.spr:1:4\trun")
+    assert source_problem(files,100+t.len(),"end",[]).contains("a.spr:1:19:")
+}

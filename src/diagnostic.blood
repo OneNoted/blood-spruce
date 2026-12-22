@@ -28,14 +28,35 @@ fn diagnostic(name: str, source: str, at: u64, reason: str) -> str {
 }
 
 fn report_problem(name: str, source: str, at: u64, reason: str, frames: [CallFrame]) -> str {
-    let out = diagnostic(name, source, at, reason)
+    source_problem([Source { path: name, text: source }], at, reason, frames)
+}
+
+struct Source { path: str, text: str, start: u64 = 0 }
+
+fn source_at(files: [Source], at: u64) -> Source {
+    for file in files {
+        if at >= file.start && at - file.start <= file.text.len() { return file }
+    }
+    Source { path: "<input>", text: "", start: at }
+}
+
+fn location(files: [Source], at: u64, show_path: bool) -> str {
+    let source = source_at(files, at)
+    let offset = at - source.start
+    let pos = position(source.text, offset)
+    let column = offset - pos.start + 1
+    let prefix = if show_path { "${source.path}:" } else { "" }
+    "$prefix${pos.line}:$column"
+}
+
+fn source_problem(files: [Source], at: u64, reason: str, frames: [CallFrame]) -> str {
+    let source = source_at(files, at)
+    let out = diagnostic(source.path, source.text, at - source.start, reason)
     let remaining = frames.len()
     for i in 0..frames.len().min(8) {
         remaining -= 1
         let caller = frames[remaining]
-        let pos = position(source, caller.at)
-        let column = caller.at - pos.start + 1
-        out.push("\n  at ${caller.name} ($name:${pos.line}:$column)")
+        out.push("\n  at ${caller.name} (${location(files, caller.at, true)})")
     }
     if remaining != 0 { out.push("\n  ... $remaining more calls") }
     out

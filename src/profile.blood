@@ -34,13 +34,16 @@ fn measure(code: [Instruction]) -> Profile fails { Problem } {
 }
 
 fn format_profile(source: str, profile: Profile) -> str {
+    source_profile([Source { path: "<input>", text: source }], profile)
+}
+
+fn source_profile(files: [Source], profile: Profile) -> str {
     let total: u64 = 0
     for row in profile.rows { total += row.steps }
     let out = "steps $total  depth ${profile.peak}\ncalls\tself\tsite\tname\n"
     for row in profile.rows {
-        let pos = position(source, row.at)
-        let column = row.at - pos.start + 1
-        out.push("${row.calls}\t${row.steps}\t${pos.line}:$column\t${row.name}\n")
+        let site = location(files, row.at, files.len() > 1)
+        out.push("${row.calls}\t${row.steps}\t$site\t${row.name}\n")
     }
     out
 }
