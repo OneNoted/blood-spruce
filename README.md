@@ -13,6 +13,16 @@ mise run test
 mise run run -- --help
 ```
 
+## Debug a payment
+
+```sh
+mise run run -- debug examples/ledger.spr 'break 5' continue locals continue 'watch next' 'frame 1' 'watch charge'
+mise run run -- debug examples/ledger.spr continue 'break 5' reverse 'watch balance'
+mise run debugger
+```
+
+Stop inside a closure, inspect its caller and rewind a finished run. The [debugger guide](docs/releases/v0.9.0.md) traces the declined payment and lists commands for stepping, watches and source breakpoints.
+
 ## Expressions
 
 ```sh
