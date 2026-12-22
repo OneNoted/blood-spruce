@@ -1,0 +1,53 @@
+namespace spruce
+
+fn console_demo(source: str) -> Console fails { Problem } {
+    let code = link_program([module_source("demo",source,0)?],true)?
+    console([Source { path:"demo.spr",text:source }],code)
+}
+
+test "console visits a function twice and can evaluate the caller separately" {
+    let src = "let rate=4;\nfn fare(n){\n let cost=n*rate;\n cost+1\n}\nprint fare(2);\nprint fare(4);\ntrue"
+    let s = console_demo(src)?
+    assert stop_text(s).contains("entry demo.spr:1:1")
+    assert console_command(mut s,"break 4")? == "break demo.spr:4\n"
+    let first = console_command(mut s,"continue")?
+    assert first.contains("breakpoint demo.spr:4:2") && first.contains("cost+1")
+    assert console_command(mut s,"locals")?.contains("cost = 8")
+    assert console_command(mut s,"watch n * rate")? == "8\n"
+    assert console_command(mut s,"stack")?.contains("1 <script> demo.spr:6:")
+    assert console_command(mut s,"frame 1")?.contains("<script>")
+    assert console_command(mut s,"watch rate")? == "4\n"
+    assert (try console_command(mut s,"watch cost")) is .Err
+    assert (try console_command(mut s,"frame 5")) is .Err
+    assert s.selected == 1
+    let again = console_command(mut s,"continue")?
+    assert again.contains("output \"9\\n\"") && s.selected == 0
+    assert console_command(mut s,"watch n")? == "4\n"
+    assert console_command(mut s,"clear demo.spr:4")? == "clear demo.spr:4\n"
+    let last = console_command(mut s,"out")?
+    assert last.contains("output \"17\\n\"") && last.contains("step demo.spr:8:1")
+    assert console_command(mut s,"next")?.contains("exit true")
+    assert (try console_command(mut s,"continue")) is .Err
+}
+
+test "linked filenames are matched exactly and invalid requests leave execution untouched" {
+    let a = Source { path:"src/main.spr",text:"import lib;\nlib(5)" }
+    let b = Source { path:"src/lib.spr",text:"fn f(x){\n x+1\n}\nf",start:a.text.len()+1 }
+    let files = [module_source("main",a.text,0)?,module_source("lib",b.text,b.start)?]
+    let s = console([a,b],link_program(files,true)?)
+    for cmd in ["break main:1","clear missing.spr:3","break lib.spr:3","break 1","break 0","break -1","run","frame -2"] {
+        assert (try console_command(mut s,cmd)) is .Err
+    }
+    assert s.debug.vm.steps == 0
+    assert console_command(mut s,"break lib.spr:2")? == "break src/lib.spr:2\n"
+    assert console_command(mut s,"continue")?.contains("breakpoint src/lib.spr:2:2")
+    assert console_command(mut s,"step")?.contains("exit 6")
+}
+
+test "a trapped session remains inspectable" {
+    let s = console_demo("let z=0;\n42/z")?
+    let why = console_command(mut s,"continue")?
+    assert why.contains("fault demo.spr:2:3") && why.contains("zero")
+    assert console_command(mut s,"watch z")? == "0\n"
+    assert (try console_command(mut s,"next")) is .Err
+}
