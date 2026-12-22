@@ -30,3 +30,6 @@ run = "python3 tests/debugger.py"
 
 [tasks.adapter]
 run = "python3 tests/adapter.py"
+
+[tasks.dap-neovim]
+run = "nvim --headless -u NONE -i NONE -n -l tests/dap.lua"
