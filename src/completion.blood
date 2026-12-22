@@ -1,0 +1,48 @@
+namespace spruce
+
+struct Completion { label: str, kind: u64, detail: str, textEdit: TextEdit }
+
+fn offer(mut items: Vec<Completion>, name: str, kind: u64, detail: str, range: Span) {
+    for item in items { if item.label == name { return } }
+    let edit = TextEdit { range, newText:name }
+    items.push(Completion { label:name, kind, detail, textEdit:edit })
+}
+
+fn completions(doc: Document, at: u64) -> str {
+    let scope = try {
+        probe_scope(doc.source, at)?
+    } catch {
+        Problem { .. } => { return "[]" },
+    }
+    let end = at
+    while end < doc.source.len() {
+        let c = doc.source.byte(end)
+        if !word_start(c) && !std.text.is_ascii_digit(c) { break }
+        end += 1
+    }
+    let range = editor_span(doc,at - scope.fragment.len(),end)
+    let items: Vec<Completion> = []
+    let i = scope.locals.len()
+    while i > 0 {
+        i -= 1
+        let local = scope.locals[i]
+        if local.name == "<anonymous>" || !local.name.starts_with(scope.fragment) { continue }
+        let mark = scope.marks[local.binding]
+        let kind: u64 = match mark.role {
+            .Function => 3,
+            .Import | .Alias => 9,
+            .Constant => 21,
+            _ => 6,
+        }
+        offer(mut items,local.name,kind,describe(scope.marks,mark),range)
+    }
+    for builtin in BUILTINS {
+        if builtin.name.starts_with(scope.fragment) {
+            offer(mut items,builtin.name,3,describe_builtin(builtin.name),range)
+        }
+    }
+    for word in ["true","false","nil","if","fn","dict"] {
+        if word.starts_with(scope.fragment) { offer(mut items,word,14,"keyword",range) }
+    }
+    std.json.encode(items)
+}

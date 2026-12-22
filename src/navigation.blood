@@ -51,12 +51,13 @@ fn editor_request(server: Server, id: str, method: str, params: std.json.Value) 
     if method != "textDocument/definition" && method != "textDocument/references" &&
        method != "textDocument/documentHighlight" && method != "textDocument/prepareRename" &&
        method != "textDocument/rename" && method != "textDocument/hover" &&
-       method != "textDocument/documentSymbol" {
+       method != "textDocument/documentSymbol" && method != "textDocument/completion" {
         return rpc_error(id,-32601,"Method not found")
     }
     let doc = query_document(server,params) ?? { return rpc_error(id,-32602,"Document is not open") }
     if method == "textDocument/documentSymbol" { return rpc_result(id,outline(doc)) }
     let at = query_offset(doc,params) ?? { return rpc_error(id,-32602,"Invalid position") }
+    if method == "textDocument/completion" { return rpc_result(id,completions(doc,at)) }
     let selected = occurrence_at(doc.marks,at) ?? { return rpc_result(id,"null") }
     if method == "textDocument/references" { return rpc_result(id,locations(doc,selected,params)) }
     if method == "textDocument/documentHighlight" { return rpc_result(id,highlights(doc,selected)) }

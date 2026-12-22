@@ -2,14 +2,35 @@ namespace spruce
 
 struct Arity { low: u64, high: u64 }
 
+struct Intrinsic { name: str, low: u64, high: u64 }
+
+const BUILTINS: [Intrinsic; 17] = [
+    Intrinsic { name:"parse_json", low:1, high:1 },
+    Intrinsic { name:"to_json", low:1, high:1 },
+    Intrinsic { name:"keys", low:1, high:1 },
+    Intrinsic { name:"values", low:1, high:1 },
+    Intrinsic { name:"pairs", low:1, high:1 },
+    Intrinsic { name:"len", low:1, high:1 },
+    Intrinsic { name:"int", low:1, high:1 },
+    Intrinsic { name:"str", low:1, high:1 },
+    Intrinsic { name:"type", low:1, high:1 },
+    Intrinsic { name:"remove", low:2, high:2 },
+    Intrinsic { name:"has", low:2, high:2 },
+    Intrinsic { name:"append", low:2, high:2 },
+    Intrinsic { name:"split", low:2, high:2 },
+    Intrinsic { name:"join", low:2, high:2 },
+    Intrinsic { name:"get", low:3, high:3 },
+    Intrinsic { name:"put", low:3, high:3 },
+    Intrinsic { name:"range", low:1, high:3 },
+]
+
 fn builtin_arity(name: str) -> Option<Arity> {
-    match name {
-        "parse_json" | "to_json" | "keys" | "values" | "pairs" | "len" | "int" | "str" | "type" => .Some { value: Arity { low: 1, high: 1 } },
-        "remove" | "has" | "append" | "split" | "join" => .Some { value: Arity { low: 2, high: 2 } },
-        "get" | "put" => .Some { value: Arity { low: 3, high: 3 } },
-        "range" => .Some { value: Arity { low: 1, high: 3 } },
-        _ => .None,
+    for entry in BUILTINS {
+        if entry.name == name {
+            return .Some { value: Arity { low:entry.low, high:entry.high } }
+        }
     }
+    .None
 }
 
 fn type_name(value: Value) -> str {
