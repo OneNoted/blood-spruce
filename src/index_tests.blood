@@ -1,0 +1,23 @@
+namespace spruce
+
+test "indexing and calls chain from left to right" {
+    assert eval("[[0,2],[5,7]][1][-2]")? == "5"
+    assert eval("fn a() { [fn(n) { n*3 }] } 1 + a()[0](4)")? == "13"
+    assert eval("let x = [8,7,6]; x[-1-2] + x[1]")? == "15"
+}
+
+test "text indices count complete Unicode scalars" {
+    assert eval("\"Ångström\"[0]")? == "Å"
+    assert eval("\"a🛶久b\"[-3]")? == "🛶"
+    assert eval("\"a🛶久b\"[2]")? == "久"
+}
+
+test "bounds failures point to the bracket" {
+    assert message("[2,4][2]").contains("sample.spr:1:6: index 2 out of range")
+    assert message("\"π\"[-2]").contains("index -2 out of range")
+    assert (try eval("[][0]")) is .Err
+    assert (try eval("[1][true]")) is .Err
+    assert (try eval("9[0]")) is .Err
+    assert (try compile("[1][]")) is .Err
+    assert (try compile("[1][0")) is .Err
+}

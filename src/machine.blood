@@ -6,6 +6,7 @@ enum Op {
     Call { argc: u64 },
     Return,
     List { count: u64 },
+    Index,
     Print,
     Discard,
     Bind,
@@ -137,6 +138,11 @@ fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>, mut pro
                 profile.current = frame.meter
                 base_slot = frame.base
                 pc = frame.resume
+            },
+            .Index => {
+                let index = pop(mut stack, at)?
+                let value = pop(mut stack, at)?
+                stack.push(element(value, index, at)?)
             },
             .List { count } => {
                 if count > stack.len() { fail Problem { at, reason: "missing list items" } }

@@ -1,0 +1,43 @@
+namespace spruce
+
+fn scalar_count(text: str) -> u64 {
+    let count: u64 = 0
+    for i: u64 in 0..text.len() {
+        if (text.byte(i) & 192) != 128 { count += 1 }
+    }
+    count
+}
+
+fn scalar_offset(text: str, index: u64) -> u64 {
+    let i: u64 = 0
+    let left = index
+    while i < text.len() && left > 0 {
+        i += 1
+        while i < text.len() && (text.byte(i) & 192) == 128 { i += 1 }
+        left -= 1
+    }
+    i
+}
+
+fn lookup_index(index: i64, length: u64, at: u64) -> u64 fails { Problem } {
+    let i = if index < 0 { length.to_i64() + index } else { index }
+    if i < 0 || i >= length.to_i64() {
+        fail Problem { at, reason: "index $index out of range for length $length" }
+    }
+    i.to_u64()
+}
+
+fn element(value: Value, index: Value, at: u64) -> Value fails { Problem } {
+    let n = integer(index, at)?
+    match value {
+        .List { items, .. } => items[lookup_index(n, items.len(), at)?],
+        .Text { s } => {
+            let i = lookup_index(n, scalar_count(s), at)?
+            let from = scalar_offset(s, i)
+            let to = from + 1
+            while to < s.len() && (s.byte(to) & 192) == 128 { to += 1 }
+            Value.Text { s: s[from..to] }
+        },
+        _ => { fail Problem { at, reason: "expected a list or text" } },
+    }
+}

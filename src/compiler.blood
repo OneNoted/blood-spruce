@@ -84,6 +84,13 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
     }
     loop {
         let operator = c.tokens[c.here]
+        if symbol(operator, "[") {
+            c.here += 1
+            expression(mut c, 0, depth + 1)?
+            require_symbol(mut c, "]")?
+            c.code.push(Instruction { op: .Index, at: operator.at })
+            continue
+        }
         if symbol(operator, "(") {
             arguments(mut c, operator.at, depth + 1)?
             continue
