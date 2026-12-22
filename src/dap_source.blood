@@ -1,0 +1,92 @@
+namespace spruce
+
+struct DapSource { name: str, path: str, sourceReference: u64 }
+struct DapPosition { line: u64, column: u64 }
+
+fn describe_source(source: Source, reference: u64) -> DapSource {
+    let path = source.path
+    DapSource { path, name:path[directory_of(path).len()..path.len()],sourceReference:reference }
+}
+
+fn dap_file(files: [DebugFile], args: std.json.Value) -> DebugFile fails { InputError } {
+    let selected = json_field(args,"source")
+    let reference = json_int(args,"sourceReference") ?? (json_int(selected,"sourceReference") ?? 0)
+    if reference > 0 && reference.to_u64() <= files.len() { return files[reference.to_u64()-1] }
+    let path = json_string(selected,"path") ?? ""
+    for file in files { if file.source.path == path { return file } }
+    fail InputError { why:"Unknown source" }
+}
+
+fn dap_coordinate(obj: std.json.Value, field: str, base: u64, missing: u64) -> u64 {
+    if json_field(obj,field) is .Null { return missing }
+    let n = json_int(obj,field) ?? { return 0 }
+    if n < 0 || n > 2147483647 || n.to_u64() < base { return 0 }
+    n.to_u64() + 1 - base
+}
+
+fn dap_location(adapter: Adapter, stop: StopPoint) -> DapPosition {
+    DapPosition { line:stop.line-1+adapter.lines, column:stop.column-1+adapter.columns }
+}
+
+fn dap_locations(adapter: Adapter, file: DebugFile, args: std.json.Value) -> Reply fails { InputError } {
+    let first = dap_coordinate(args,"line",adapter.lines,0)
+    let last = dap_coordinate(args,"endLine",adapter.lines,first)
+    let start = dap_coordinate(args,"column",adapter.columns,1)
+    let end = dap_coordinate(args,"endColumn",adapter.columns,2147483649)
+    if first == 0 || last < first || start == 0 || end == 0 || (last == first && end < start) {
+        fail InputError { why:"Invalid source range" }
+    }
+    let result: Vec<DapPosition> = []
+    for stop in file.stops {
+        if stop.line > last { break }
+        if stop.line < first || (stop.line == first && stop.column < start) { continue }
+        if stop.line == last && stop.column >= end { continue }
+        result.push(dap_location(adapter,stop))
+    }
+    Reply { body:"{\"breakpoints\":${std.json.encode(result)}}" }
+}
+
+fn dap_install(mut state: Console, adapter: Adapter, file: DebugFile, obj: std.json.Value) -> str {
+    if !(json_field(obj,"condition") is .Null) || !(json_field(obj,"hitCondition") is .Null) || !(json_field(obj,"logMessage") is .Null) {
+        return "{\"verified\":false,\"message\":\"Only unconditional breakpoints are supported\"}"
+    }
+    let line = dap_coordinate(obj,"line",adapter.lines,0)
+    let column = dap_coordinate(obj,"column",adapter.columns,1)
+    let stop = resolve_stop(file,line,column) ?? {
+        return "{\"verified\":false,\"message\":\"No executable statement here\"}"
+    }
+    state.debug.breaks[stop.pc] = true
+    let pos = dap_location(adapter,stop)
+    "{\"verified\":true,\"line\":${pos.line},\"column\":${pos.column}}"
+}
+
+fn dap_sources(mut adapter: Adapter, request: Request) -> Reply fails { InputError } {
+    let state = adapter.current ?? { fail InputError { why:"No program" } }
+    if request.command == "loadedSources" {
+        let sources: Vec<DapSource> = []
+        for i: u64 in 0..state.files.len() {
+            sources.push(describe_source(state.files[i].source,i+1))
+        }
+        return Reply { body:"{\"sources\":${std.json.encode(sources)}}" }
+    }
+    let args = request.args
+    let file = dap_file(state.files,args)?
+    if request.command == "source" {
+        return Reply { body:"{\"content\":${std.json.encode(file.source.text)},\"mimeType\":\"text/plain\"}" }
+    }
+    if request.command == "breakpointLocations" { return dap_locations(adapter,file,args)? }
+    let points = args.get("breakpoints") ?? std.json.Value.List { items:[] }
+    if points is .List { items } {
+        if items.len() > 4096 { fail InputError { why:"Too many breakpoints" } }
+        clear_breaks(mut state.debug,file)
+        let body = "{\"breakpoints\":["
+        for i: u64 in 0..items.len() {
+            if i != 0 { body.push(",") }
+            body.push(dap_install(mut state,adapter,file,items[i]))
+        }
+        body.push("]}")
+        adapter.current = .Some { value:state }
+        return Reply { body }
+    }
+    fail InputError { why:"Expected a breakpoint array" }
+}
