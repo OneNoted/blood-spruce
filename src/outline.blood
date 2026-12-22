@@ -1,0 +1,59 @@
+namespace spruce
+
+struct SymbolInfo { name: str, kind: u64, location: Location }
+
+fn outline(doc: Document) -> str {
+    let entries: Vec<SymbolInfo> = []
+    for mark in doc.marks {
+        let kind: u64 = match mark.role {
+            .Import | .Alias => 2,
+            .Function => 12,
+            .Variable => 13,
+            .Constant => 14,
+            _ => { continue },
+        }
+        entries.push(SymbolInfo { name:mark.name, kind, location:mark_location(doc,mark) })
+    }
+    std.json.encode(entries)
+}
+
+fn describe_builtin(name: str) -> str {
+    let arity = builtin_arity(name) ?? { return name }
+    if arity.low != arity.high { return "builtin $name (${arity.low} to ${arity.high} arguments)" }
+    if arity.low == 1 { return "builtin $name (1 argument)" }
+    "builtin $name (${arity.low} arguments)"
+}
+
+fn signature(marks: [Occurrence], definition: Occurrence) -> str {
+    let name = definition.name
+    let label = "fn $name("
+    for i: u64 in 0..definition.arity {
+        if i > 0 { label.push(", ") }
+        label.push(marks[definition.binding + 1 + i].name)
+    }
+    label.push(")")
+    label
+}
+
+fn describe(marks: [Occurrence], item: Occurrence) -> str {
+    let definition = marks[item.binding]
+    let name = definition.name
+    match definition.role {
+        .Function => signature(marks,definition),
+        .Parameter => "parameter $name",
+        .Builtin => describe_builtin(name),
+        .Constant => "let $name",
+        .Variable => "var $name",
+        .Iterator => "for $name",
+        .Import | .Alias => "module $name",
+        .Read | .Write => name,
+    }
+}
+
+struct Description { kind: str = "plaintext", value: str }
+struct Hover { contents: Description, range: Span }
+
+fn hover(doc: Document, mark: Occurrence) -> str {
+    let contents = Description { value:describe(doc.marks,mark) }
+    std.json.encode(Hover { contents, range:mark_span(doc,mark) })
+}

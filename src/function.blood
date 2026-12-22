@@ -59,6 +59,7 @@ fn function_body(mut c: Compiler, local: Local, at: u64, depth: u64) fails { Pro
         }
     }
     require_symbol(mut c, ")")?
+    if c.indexing && name != "<anonymous>" { c.marks[local.binding].arity = arity }
     let index = c.code.len()
     c.code.push(Instruction { op: .Function { name, arity, end: 0, plan: CapturePlan {} }, at })
     c.functions += 1

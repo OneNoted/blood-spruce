@@ -50,15 +50,18 @@ fn highlights(doc: Document, selected: u64) -> str {
 fn editor_request(server: Server, id: str, method: str, params: std.json.Value) -> str {
     if method != "textDocument/definition" && method != "textDocument/references" &&
        method != "textDocument/documentHighlight" && method != "textDocument/prepareRename" &&
-       method != "textDocument/rename" {
+       method != "textDocument/rename" && method != "textDocument/hover" &&
+       method != "textDocument/documentSymbol" {
         return rpc_error(id,-32601,"Method not found")
     }
     let doc = query_document(server,params) ?? { return rpc_error(id,-32602,"Document is not open") }
+    if method == "textDocument/documentSymbol" { return rpc_result(id,outline(doc)) }
     let at = query_offset(doc,params) ?? { return rpc_error(id,-32602,"Invalid position") }
     let selected = occurrence_at(doc.marks,at) ?? { return rpc_result(id,"null") }
     if method == "textDocument/references" { return rpc_result(id,locations(doc,selected,params)) }
     if method == "textDocument/documentHighlight" { return rpc_result(id,highlights(doc,selected)) }
     let target = doc.marks[selected]
+    if method == "textDocument/hover" { return rpc_result(id,hover(doc,target)) }
     if method == "textDocument/rename" { return workspace_rename(doc,id,selected,params) }
     if target.role == .Builtin { return rpc_result(id,"null") }
     if method == "textDocument/prepareRename" {

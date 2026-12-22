@@ -55,3 +55,26 @@ test "editor refuses captures, missing names and renaming a builtin" {
     assert query_at(server,"prepareRename",9,"") == rpc_result("21","null")
     assert query_at(server,"rename",9,",\"newName\":\"n\"").contains("\"error\"")
 }
+
+test "hover uses the resolved function and its own parameter list" {
+    let server = running_server()
+    let _ = open_text(mut server,"fn add(a,b){ a+b } add(1,2)")
+    assert query_at(server,"hover",19,"").contains("fn add(a, b)")
+    assert query_at(server,"hover",13,"").contains("parameter a")
+    let _ = change_text(mut server,"fn make(){ fn(x){x} } make()",2)
+    assert query_at(server,"hover",3,"").contains("fn make()")
+    let _ = change_text(mut server,"range(3)",3)
+    assert query_at(server,"hover",0,"").contains("1 to 3 arguments")
+}
+
+test "document symbols contain each declaration once, without reads or builtins" {
+    let server = running_server()
+    let _ = open_text(mut server,"import tide; let t=1; fn f(n){n+t} f(len(tide))")
+    let result = query_at(server,"documentSymbol",0,"")
+    assert result.split("\"location\"").len() == 4
+    assert result.contains("\"name\":\"tide\"")
+    assert result.contains("\"name\":\"t\"")
+    assert result.contains("\"name\":\"f\"")
+    assert !result.contains("\"name\":\"n\"")
+    assert !result.contains("len")
+}

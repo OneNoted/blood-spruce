@@ -3,7 +3,7 @@ namespace spruce
 @derive(Copy, Eq)
 enum Role { Constant, Variable, Function, Parameter, Iterator, Alias, Import, Builtin, Read, Write }
 
-struct Occurrence { name: str, at: u64, role: Role, binding: u64 }
+struct Occurrence { name: str, at: u64, role: Role, binding: u64, arity: u64 = 0 }
 
 fn define_local(mut c: Compiler, token: Token, role: Role) -> Local {
     let binding = c.marks.len()
