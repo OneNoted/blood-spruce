@@ -88,6 +88,8 @@ fn dap_variables(handles: Handles, state: Console, args: std.json.Value) -> Repl
 fn dap_inspect(adapter: Adapter, request: Request) -> Reply fails { InputError } {
     if adapter.phase != DebugPhase.Stopped { fail InputError { why:"Program is not stopped" } }
     let state = adapter.current ?? { fail InputError { why:"No program" } }
+    if request.command == "evaluate" { return dap_evaluate(adapter.handles,state,request.args)? }
+    if request.command == "exceptionInfo" { return dap_exception(state,request)? }
     if request.command == "stackTrace" { return dap_stack(adapter,state,request)? }
     if request.command == "scopes" { return dap_scopes(adapter.handles,state,request.args)? }
     dap_variables(adapter.handles,state,request.args)?

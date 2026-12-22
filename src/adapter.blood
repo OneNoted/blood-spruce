@@ -63,7 +63,7 @@ fn dap_initialize(mut adapter: Adapter, args: std.json.Value) -> Reply fails { I
     adapter.lines = if lines { 1 } else { 0 }
     adapter.columns = if columns { 1 } else { 0 }
     adapter.phase = .Ready
-    Reply { body:"{\"supportsConfigurationDoneRequest\":true,\"supportsTerminateRequest\":true,\"supportsStepBack\":true,\"supportsLoadedSourcesRequest\":true,\"supportsBreakpointLocationsRequest\":true}" }
+    Reply { body:"{\"supportsConfigurationDoneRequest\":true,\"supportsTerminateRequest\":true,\"supportsStepBack\":true,\"supportsEvaluateForHovers\":true,\"supportsExceptionInfoRequest\":true,\"supportsLoadedSourcesRequest\":true,\"supportsBreakpointLocationsRequest\":true}" }
 }
 
 fn dap_launch(mut adapter: Adapter, args: std.json.Value) -> Reply needs { std.sys.Fs } fails { InputError } {
@@ -101,7 +101,7 @@ fn dap_request(mut adapter: Adapter, request: Request) -> Reply needs { std.sys.
     if cmd == "loadedSources" || cmd == "setBreakpoints" || cmd == "breakpointLocations" || cmd == "source" {
         return dap_sources(mut adapter,request)?
     }
-    if cmd == "stackTrace" || cmd == "scopes" || cmd == "variables" {
+    if cmd == "stackTrace" || cmd == "scopes" || cmd == "variables" || cmd == "evaluate" || cmd == "exceptionInfo" {
         return dap_inspect(adapter,request)?
     }
     dap_resume(mut adapter,request)?

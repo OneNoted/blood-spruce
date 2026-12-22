@@ -1,0 +1,29 @@
+namespace spruce
+
+struct Evaluated { result: str, type: str, variablesReference: u64 = 0 }
+
+fn dap_evaluate(handles: Handles, state: Console, args: std.json.Value) -> Reply fails { InputError } {
+    let id = dap_count(args,"frameId",handles.first)?
+    let index = dap_frame_id(handles,id)?
+    let expr = json_string(args,"expression") ?? { fail InputError { why:"Missing watch expression" } }
+    let value = try {
+        watch(state.debug,index,expr)?
+    } catch {
+        Problem { reason, .. } => { fail InputError { why:reason } },
+    }
+    let result = Evaluated { result:debug_text(value), type:type_name(value) }
+    Reply { body:std.json.encode(result) }
+}
+
+fn dap_exception(state: Console, request: Request) -> Reply fails { InputError } {
+    dap_thread(request)?
+    let fault = state.debug.vm.fault ?? { fail InputError { why:"No current exception" } }
+    let message = std.json.encode(fault.reason)
+    let stack = ""
+    for item in debug_stack(state.debug) {
+        let file = console_file(state,item.at)
+        stack.push("${item.name} at ${stop_location(file,item.at)}\n")
+    }
+    let details = "{\"message\":$message,\"stackTrace\":${std.json.encode(stack)}}"
+    Reply { body:"{\"exceptionId\":\"spruce.runtime\",\"description\":$message,\"breakMode\":\"unhandled\",\"details\":$details}" }
+}
