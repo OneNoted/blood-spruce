@@ -61,18 +61,23 @@ fn console_number(text: str) -> u64 fails { Problem } {
 }
 
 fn console_break(mut state: Console, arg: str, enabled: bool) -> str fails { Problem } {
-    let split = arg.len()
-    while split > 0 && arg.byte(split-1) != ':' { split -= 1 }
-    let line = console_number(arg[split..arg.len()])?
-    let path = if split == 0 { state.files[0].source.path } else { arg[0..split-1] }
+    let parts = arg.split(":")
+    let explicit = parts.len() == 3 || (parts.len() == 2 && (try decimal(parts[0],0)) is .Ok { .. })
+    let suffix: u64 = if explicit { 2 } else { 1 }
+    if parts.len() < suffix || parts.len() > suffix+1 { fail Problem { at:0, reason:"expected [file:]line[:column]" } }
+    let path = if parts.len() == suffix { state.files[0].source.path } else { parts[0] }
+    let line = console_number(parts[parts.len()-suffix])?
+    let column: u64 = if explicit { console_number(parts[parts.len()-1])? } else { 1 }
     for file in state.files {
         let name = file.source.path
         if name != path && name[directory_of(name).len()..name.len()] != path { continue }
-        if !set_break(mut state.debug,file,line,enabled) {
+        let stop = resolve_stop(file,line,column) ?? {
             fail Problem { at:0, reason:"no executable statement at $name:$line" }
         }
+        state.debug.breaks[stop.pc] = enabled
         let verb = if enabled { "break" } else { "clear" }
-        return "$verb $name:$line\n"
+        let extra = if explicit { ":${stop.column}" } else { "" }
+        return "$verb $name:$line$extra\n"
     }
     fail Problem { at:0, reason:"unknown source file $path" }
 }

@@ -15,5 +15,6 @@ struct Listing {
 fn mark_site(mut c: Compiler, at: u64, call: bool) {
     if !c.debugging { return }
     let pc = c.code.len()
+    if c.sites.len() > 0 && c.sites[c.sites.len()-1].pc == pc { let _ = c.sites.pop() }
     c.sites.push(Site { pc, at, names:c.names, call })
 }

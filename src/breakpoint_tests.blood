@@ -41,3 +41,32 @@ test "a multiline invocation has no executable stop on its call token" {
     assert proceed(mut d,.Go) == Halt.Breakpoint
     assert debug_at(d) == 11
 }
+
+test "a column targets a one-line body and can be cleared independently" {
+    let source = "fn twice(n){ n*2 } print twice(8); twice(10)"
+    let s = console_demo(source)?
+    assert console_command(mut s,"break demo.spr:1:12")? == "break demo.spr:1:14\n"
+    assert console_command(mut s,"break 1:20")? == "break demo.spr:1:20\n"
+    assert console_command(mut s,"continue")?.contains("breakpoint demo.spr:1:20")
+    assert console_command(mut s,"continue")?.contains("breakpoint demo.spr:1:14")
+    assert console_command(mut s,"watch n")? == "8\n"
+    assert console_command(mut s,"clear 1:14")? == "clear demo.spr:1:14\n"
+    assert console_command(mut s,"continue")?.contains("exit 20")
+}
+
+test "breakpoints use UTF-16 columns after supplementary characters" {
+    let s = console_demo("print \"🚢\";  print 23;\n4")?
+    assert console_command(mut s,"break 1:12")? == "break demo.spr:1:14\n"
+    assert (try console_command(mut s,"break 1:15")) is .Err
+    assert (try console_command(mut s,"break 1:0")) is .Err
+    assert console_command(mut s,"continue")?.contains("breakpoint demo.spr:1:14")
+    assert s.debug.vm.output == "🚢\n"
+}
+
+test "coincident nested statements report only the executable location" {
+    let s = console_demo("print 0;\nlet n={\n  let x=2;\n  x+2\n};\nn")?
+    assert (try console_command(mut s,"break 2")) is .Err
+    assert console_command(mut s,"break 3")? == "break demo.spr:3\n"
+    assert console_command(mut s,"continue")?.contains("breakpoint demo.spr:3:3")
+    assert console_command(mut s,"continue")?.contains("exit 4")
+}

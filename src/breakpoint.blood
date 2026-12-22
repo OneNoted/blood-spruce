@@ -1,33 +1,46 @@
 namespace spruce
 
+struct StopPoint { pc: u64, line: u64, column: u64 }
+
 struct DebugFile {
     source: Source
     map: TextMap
-    stops: Vec<Option<u64>> = []
+    stops: Vec<StopPoint> = []
 }
 
 fn debug_file(listing: Listing, source: Source) -> DebugFile {
     let file = DebugFile { source, map:text_map(source.text) }
-    for i: u64 in 0..file.map.lines.len() { file.stops.push(.None) }
     for site in listing.sites {
         if site.call || site.at < source.start || site.at - source.start >= source.text.len() { continue }
-        let line = point(file.map,site.at-source.start).line
-        if file.stops[line] is .None { file.stops[line] = .Some { value:site.pc } }
+        let pos = point(file.map,site.at-source.start)
+        file.stops.push(StopPoint { pc:site.pc, line:pos.line+1, column:pos.character+1 })
     }
     file
 }
 
-fn set_break(mut debug: Debugger, file: DebugFile, line: u64, enabled: bool) -> bool {
-    if line == 0 || line > file.stops.len() { return false }
-    if file.stops[line-1] is .Some { value } {
-        debug.breaks[value] = enabled
-        return true
+fn resolve_stop(file: DebugFile, line: u64, column: u64) -> Option<StopPoint> {
+    if line == 0 || column == 0 { return .None }
+    let low: u64 = 0
+    let high = file.stops.len()
+    while low < high {
+        let middle = low + (high-low) / 2
+        let point = file.stops[middle]
+        if point.line < line || (point.line == line && point.column < column) {
+            low = middle + 1
+        } else {
+            high = middle
+        }
     }
-    false
+    if low < file.stops.len() && file.stops[low].line == line { return .Some { value:file.stops[low] } }
+    .None
+}
+
+fn set_break(mut debug: Debugger, file: DebugFile, line: u64, enabled: bool) -> bool {
+    let stop = resolve_stop(file,line,1) ?? { return false }
+    debug.breaks[stop.pc] = enabled
+    true
 }
 
 fn clear_breaks(mut debug: Debugger, file: DebugFile) {
-    for stop in file.stops {
-        if stop is .Some { value } { debug.breaks[value] = false }
-    }
+    for stop in file.stops { debug.breaks[stop.pc] = false }
 }
