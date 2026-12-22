@@ -17,3 +17,31 @@ test "a block initializer cannot reset the nesting limit" {
     for i in 0..200 { source.push("{ let x = ") }
     assert (try compile(source)) is .Err
 }
+
+fn scope_names(source: str) -> Vec<str> fails { Problem } {
+    let scope = probe_scope(source,source.len())?
+    let names: Vec<str> = []
+    for local in scope.locals { names.push(local.name) }
+    names
+}
+
+test "cursor captures the real name stack in a partially written program" {
+    let source = "import route as trip; var cost=1; fn plan(day){for item in trip {co"
+    let scope = probe_scope(source,source.len())?
+    assert scope.fragment == "co"
+    assert scope_names(source)? == ["trip","cost","plan","day","item"]
+    assert scope_names("let x=2; {let x=x+")? == ["x"]
+    assert scope_names("let x=2; {let x=1; x}; ")? == ["x"]
+    assert scope_names("let x=2; for x in x { x")? == ["x","x"]
+}
+
+test "cursor ignores later invalid syntax, unfinished literals and comments" {
+    let scope = probe_scope("let x=1; x + !!!",10)?
+    assert scope.fragment == "x"
+    assert scope.locals[0].name == "x"
+    for source in ["# pri", "let x=1; # hi", "\"x", "let ", "1ar", "fn f(ab", "missing; x"] {
+        assert (try probe_scope(source,source.len())) is .Err
+    }
+    assert scope_names("")?.len() == 0
+    assert scope_names("let x=1; # comment\n x")? == ["x"]
+}

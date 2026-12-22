@@ -1,7 +1,7 @@
 namespace spruce
 
 @derive(Copy, Eq)
-enum Kind { Word, Number, Text, Symbol, End }
+enum Kind { Word, Number, Text, Symbol, End, Cursor }
 
 struct Token { kind: Kind, text: str, at: u64 }
 

@@ -9,6 +9,7 @@ fn tokens(source: str) -> str fails { Problem } {
             .Number => "number",
             .Symbol => "symbol",
             .End => "end",
+            .Cursor => "cursor",
         }
         if out != "" { out.push("\n") }
         out.push("${token.at} $tag")

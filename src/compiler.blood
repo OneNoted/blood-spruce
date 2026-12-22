@@ -9,6 +9,7 @@ struct Compiler {
     names: Vec<Local> = []
     indexing: bool = false
     marks: Vec<Occurrence> = []
+    probed: bool = false
 }
 
 fn symbol(token: Token, text: str) -> bool {
@@ -61,6 +62,10 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
     let token = c.tokens[c.here]
     let at = token.at
     if depth >= 128 { fail Problem { at, reason: "expression too deeply nested" } }
+    if token.kind == Kind.Cursor {
+        c.probed = true
+        fail Problem { at, reason: "expression cursor" }
+    }
     c.here += 1
     if symbol(token, "(") {
         expression(mut c, 0, depth + 1)?

@@ -19,8 +19,7 @@ fn reference(mut c: Compiler, token: Token, slot: u64, role: Role) {
     c.marks.push(Occurrence { name: token.text, at: token.at, role, binding })
 }
 
-fn index_names(source: str) -> Vec<Occurrence> fails { Problem } {
-    let file = module_source("buffer", source, 0)?
+fn buffer_compiler(file: Module) -> Compiler {
     let c = Compiler { tokens: file.tokens, here: file.body, indexing: true }
     for link in file.links {
         let role: Role = if link.at == link.alias_at { .Import } else { .Alias }
@@ -28,6 +27,11 @@ fn index_names(source: str) -> Vec<Occurrence> fails { Problem } {
         let local = define_local(mut c, alias, role)
         c.names.push(local)
     }
+    c
+}
+
+fn index_names(source: str) -> Vec<Occurrence> fails { Problem } {
+    let c = buffer_compiler(module_source("buffer",source,0)?)
     let _ = module_body(mut c, 0)?
     c.marks
 }
