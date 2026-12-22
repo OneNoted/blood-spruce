@@ -105,12 +105,12 @@ fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>, mut pro
                 pc = end
             },
             .Call { argc } => {
-                if calls.len() == 256 { fail Problem { at, reason: "call limit reached" } }
                 if argc >= stack.len() { fail Problem { at, reason: "missing function operand" } }
                 let height = stack.len() - argc - 1
                 let target = stack[height]
                 if target is .Function { name, arity, entry, width, captured, .. } {
-                    if argc != arity { fail Problem { at, reason: "$name expects $arity arguments, got $argc" } }
+                    if calls.len() == 256 { fail Problem { at, reason: "call limit reached" } }
+                    check_arity(name, arity, argc, at)?
                     if entry >= code.len() { fail Problem { at, reason: "invalid function entry" } }
                     calls.push(CallFrame { meter: profile.current, name, at, resume: pc, height, base: base_slot, loops: loops.len() })
                     if metered { enter_call(mut profile, name, code[entry - 1].at, calls.len()) }
@@ -122,6 +122,10 @@ fn dispatch(code: [Instruction], budget: u64, mut calls: Vec<CallFrame>, mut pro
                     for i in height..stack.len() { locals.push(Slot.Direct { value: stack[i] }) }
                     while stack.len() > height { let _ = stack.pop() }
                     pc = entry
+                } else if target is .Builtin { name } {
+                    let result = invoke_builtin(name, stack[height + 1..], at)?
+                    while stack.len() > height { let _ = stack.pop() }
+                    stack.push(result)
                 } else {
                     fail Problem { at, reason: "expected a function" }
                 }

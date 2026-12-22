@@ -1,0 +1,37 @@
+namespace spruce
+
+fn builtin_arity(name: str) -> Option<u64> {
+    match name {
+        "len" | "str" | "type" => .Some { value: 1 },
+        _ => .None,
+    }
+}
+
+fn type_name(value: Value) -> str {
+    match value {
+        .Integer { .. } => "int",
+        .Flag { .. } => "bool",
+        .Text { .. } => "text",
+        .List { .. } => "list",
+        .Function { .. } | .Builtin { .. } => "function",
+        .Nil => "nil",
+    }
+}
+
+fn invoke_builtin(name: str, args: [Value], at: u64) -> Value fails { Problem } {
+    let arity = builtin_arity(name) ?? { fail Problem { at, reason: "unknown builtin" } }
+    check_arity(name, arity, args.len(), at)?
+    match name {
+        "len" => Value.Integer { n: extent(args[0], at)?.to_i64() },
+        "str" => Value.Text { s: display(args[0]) },
+        "type" => Value.Text { s: type_name(args[0]) },
+        _ => { fail Problem { at, reason: "unknown builtin" } },
+    }
+}
+
+fn check_arity(name: str, arity: u64, argc: u64, at: u64) fails { Problem } {
+    if arity != argc {
+        let noun = if arity == 1 { "argument" } else { "arguments" }
+        fail Problem { at, reason: "$name expects $arity $noun, got $argc" }
+    }
+}

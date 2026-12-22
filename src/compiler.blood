@@ -77,8 +77,13 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
     } else if word(token, "if") {
         conditional(mut c, at, depth + 1)?
     } else if name_token(token) {
-        let slot = lookup(c.names, token)?
-        c.code.push(Instruction { op: .Load { slot }, at })
+        if lookup(c.names, token) is .Some { value: slot } {
+            c.code.push(Instruction { op: .Load { slot }, at })
+        } else if builtin_arity(token.text) is .Some { .. } {
+            c.code.push(constant(Value.Builtin { name: token.text }, at))
+        } else {
+            fail Problem { at, reason: "unknown name '${token.text}'" }
+        }
     } else {
         c.code.push(constant(literal(token)?, at))
     }

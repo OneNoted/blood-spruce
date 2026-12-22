@@ -1,0 +1,23 @@
+namespace spruce
+
+test "size and type distinguish all current value kinds" {
+    assert eval("len([3,5,7]) + len(\"İえ🛶\")")? == "6"
+    assert eval("type(nil) + type(true) + type(3) + type(\"\") + type([])")? == "nilboolinttextlist"
+    assert eval("type(fn(){}) == type(len)")? == "true"
+    assert eval("str([1,[true,nil]])")? == "[1, [true, nil]]"
+}
+
+test "builtins can be passed or shadowed" {
+    assert eval("fn use(f) { f([1,2]) } use(len)")? == "2"
+    assert eval("let count = len; let len = 42; count([len]) + len")? == "43"
+    assert eval("fn len(x) { x } len(4)")? == "4"
+    assert eval("fn x(len) { len } x(8)")? == "8"
+    assert eval("[len,str][0](\"wave\")")? == "4"
+}
+
+test "builtin errors use the call site" {
+    assert (try eval("len(9)")) is .Err
+    assert message("len()").contains("sample.spr:1:4: len expects 1 argument")
+    assert (try compile("len = 4;")) is .Err
+    assert (try compile("lne(\"a\")")) is .Err
+}
