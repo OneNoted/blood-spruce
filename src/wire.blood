@@ -1,0 +1,69 @@
+namespace spruce
+
+struct WireError { message: str }
+struct Wire { header: str = "", body: std.bytes.Bytes, length: Option<u64> = .None }
+
+fn new_wire() -> Wire {
+    Wire { body: std.bytes.Bytes.new() }
+}
+
+fn idle(wire: Wire) -> bool {
+    wire.header == "" && wire.length == .None
+}
+
+fn frame(text: str) -> str {
+    let n = text.len()
+    "Content-Length: $n\r\n\r\n$text"
+}
+
+fn wire_length(header: str) -> u64 fails { WireError } {
+    let found = false
+    let size: u64 = 0
+    let bad = WireError { message: "invalid Content-Length" }
+    for line in header.split("\r\n") {
+        let i: u64 = 0
+        while i < line.len() && line.byte(i) != ':' { i += 1 }
+        if i == 0 || i == line.len() { fail WireError { message: "invalid header" } }
+        if line[0..i].to_ascii_lowercase() != "content-length" { continue }
+        if found { fail bad }
+        found = true
+        let digits = line[i+1..line.len()].trim()
+        if digits == "" { fail bad }
+        for j: u64 in 0..digits.len() {
+            let b = digits.byte(j)
+            if !std.text.is_ascii_digit(b) { fail bad }
+            size = size * 10 + (b - '0') as u64
+            if size > 8388608 { fail WireError { message: "request exceeds 8 MiB" } }
+        }
+    }
+    if !found { fail bad }
+    size
+}
+
+fn feed(mut wire: Wire, chunk: [u8]) -> Vec<str> fails { WireError } {
+    let messages: Vec<str> = []
+    let i: u64 = 0
+    while i < chunk.len() {
+        if wire.length is .None {
+            let b = chunk[i]
+            if b > 127 || wire.header.len() >= 8192 { fail WireError { message: "invalid header" } }
+            wire.header.push_byte(b)
+            i += 1
+            if !wire.header.ends_with("\r\n\r\n") { continue }
+            let end = wire.header.len() - 4
+            wire.length = .Some { value: wire_length(wire.header[0..end])? }
+        }
+        let length = wire.length ?? 0
+        let take = (length - wire.body.len()).min(chunk.len() - i)
+        wire.body.push_bytes(chunk[i..i+take])
+        i += take
+        if wire.body.len() == length {
+            let text = std.text.from_utf8_slice(wire.body.view_of()) ?? {
+                fail WireError { message: "invalid UTF-8 body" }
+            }
+            messages.push(text)
+            wire = new_wire()
+        }
+    }
+    messages
+}
