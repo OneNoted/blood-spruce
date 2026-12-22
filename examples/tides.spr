@@ -1,0 +1,38 @@
+fn time(slot) {
+    let hour = 6 + slot / 2;
+    let prefix = if hour < 10 { "0" } else { "" };
+    let minutes = if slot % 2 == 0 { ":00" } else { ":30" };
+    prefix + str(hour) + minutes
+}
+
+fn window(row) {
+    let fields = split(row, "|");
+    let samples = split(fields[1], ",");
+    var start = 0;
+    var best = [0, 0];
+    for i in range(len(samples)) {
+        let reading = samples[i];
+        if reading == "" || int(reading) < 0 {
+            start = i + 1;
+            continue;
+        } else {};
+        if i + 1 - start > best[1] - best[0] {
+            best = [start, i + 1];
+        } else {};
+    }
+    let times = if best[1] == 0 {
+        "closed"
+    } else {
+        time(best[0]) + "–" + time(best[1])
+    };
+    fields[0] + " " + times
+}
+
+let gauges = [
+    "Åsen|+6,3,-2,-1,,1,0,-9",
+    "Grey Sound|0,,3,2,2,1,-1,7",
+    "South Bar|,,,-2,",
+];
+for gauge in gauges {
+    print window(gauge);
+}

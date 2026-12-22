@@ -1,0 +1,11 @@
+namespace spruce
+
+test "tide windows keep the earliest tie and stop at missing samples" {
+    provide { std.sys.SystemFs } {
+        let source = std.sys.Fs.read_text("examples/tides.spr")?
+        let out = command("run", source)?
+        assert out == "Åsen 06:00–07:00\nGrey Sound 07:00–09:00\nSouth Bar closed\n"
+        assert command("run", "$source\nprint window(\"East|,-1,0,1,\");")? == "${out}East 07:00–08:00\n"
+        assert command("run", "$source\nprint window(\"West|,1,1,+4\");")? == "${out}West 06:30–08:00\n"
+    }
+}
