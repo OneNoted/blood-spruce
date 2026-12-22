@@ -21,7 +21,7 @@ mise run run -- debug examples/ledger.spr continue 'break 5' reverse 'watch bala
 mise run debugger
 ```
 
-Stop inside a closure, inspect its caller and rewind a finished run. The [debugger guide](docs/releases/v0.9.0.md) traces the declined payment and lists commands for stepping, watches and source breakpoints.
+Stop inside a closure, inspect its caller and rewind a finished run. To do this in Neovim, [configure the debug adapter](docs/releases/v0.10.0.md) or test it with `mise run adapter`. The [debugger guide](docs/releases/v0.9.0.md) traces the declined payment and lists commands for stepping, watches and source breakpoints.
 
 ## Expressions
 
