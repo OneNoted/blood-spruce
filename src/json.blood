@@ -40,3 +40,32 @@ fn decode_node(node: std.json.Value, at: u64, depth: u64) -> Value fails { Probl
         },
     }
 }
+
+fn write_json(mut out: str, value: Value, at: u64) fails { Problem } {
+    match value {
+        .Function { .. } | .Builtin { .. } => { fail Problem { at, reason: "cannot encode a function in JSON" } },
+        .Text { s } => out.push(std.json.encode(s)),
+        .Integer { n } => out.push("$n"),
+        .Flag { on } => out.push(if on { "true" } else { "false" }),
+        .Nil => out.push("null"),
+        .List { items, .. } => {
+            out.push("[")
+            for i: u64 in 0..items.len() {
+                if i > 0 { out.push(",") }
+                write_json(mut out, items[i], at)?
+            }
+            out.push("]")
+        },
+        .Dict { fields, .. } => {
+            out.push("{")
+            for i: u64 in 0..fields.len() {
+                if i > 0 { out.push(",") }
+                out.push(std.json.encode(fields[i].key))
+                out.push(":")
+                write_json(mut out, fields[i].value, at)?
+            }
+            out.push("}")
+        },
+    }
+    if out.len() > TEXT_LIMIT { fail Problem { at, reason: "JSON exceeds 1 MiB" } }
+}

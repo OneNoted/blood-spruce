@@ -25,3 +25,24 @@ test "malformed and unsupported JSON have distinct errors at the call site" {
     let many = "var s = \"0\"; for i in range(65) { s=\"[\"+s+\"]\"; } parse_json(s)"
     assert message(many).contains("nested too deeply")
 }
+
+test "JSON output is compact and stable across insertion orders" {
+    let source = "let tree = dict { \"z\":nil, \"a\":[true, false, -3, \"🌊\"], \"d\":dict {} };"
+    assert eval("$source to_json(tree)")? == "{\"a\":[true,false,-3,\"🌊\"],\"d\":{},\"z\":null}"
+    assert eval("$source parse_json(to_json(tree)) == tree")? == "true"
+    assert eval("to_json(int(\"-9223372036854775808\"))")? == "-9223372036854775808"
+    assert eval("to_json(false)")? == "false"
+}
+
+test "JSON escapes control bytes in keys and values without double escaping" {
+    let text = "{\"\\u0000\":\"\\b\\u001f\\\\\\n\\\"\\t\"}"
+    assert eval("to_json(parse_json(${quote(text)}))")? == text
+}
+
+test "JSON encoding rejects functions at any depth and expanded output above a MiB" {
+    assert message("to_json(len)").contains("function")
+    assert message("to_json([dict {\"x\":fn(){1}}])").contains("function")
+    let zero = quote("\"\\u0000\"")
+    let script = "var x = parse_json($zero); for i in range(18) { x=x+x; } to_json(x)"
+    assert message(script).contains("JSON exceeds 1 MiB")
+}
