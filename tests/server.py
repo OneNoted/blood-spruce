@@ -39,7 +39,7 @@ class Client:
         assert part, "early server exit"
         self.buffer += part
 
-    def receive(self):
+    def read_message(self):
         while b"\r\n\r\n" not in self.buffer:
             self.read()
         header, self.buffer = self.buffer.split(b"\r\n\r\n", 1)
@@ -48,7 +48,10 @@ class Client:
         while len(self.buffer) < length:
             self.read()
         body, self.buffer = self.buffer[:length], self.buffer[length:]
-        response = json.loads(body)
+        return json.loads(body)
+
+    def receive(self):
+        response = self.read_message()
         assert response["jsonrpc"] == "2.0"
         return response
 

@@ -89,7 +89,7 @@ fn dap_request(mut adapter: Adapter, request: Request) -> Reply needs { std.sys.
             reply.notices.push(Notice { event:"terminated" })
         }
         adapter.current = .None
-        adapter.phase = .Closed
+        adapter.phase = if cmd == "terminate" { .Finished } else { .Closed }
         return reply
     }
     if cmd == "launch" { return dap_launch(mut adapter,request.args)? }

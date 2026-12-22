@@ -56,3 +56,15 @@ test "failed launch leaves the session ready to open a corrected path" {
     assert packet(mut a,4,"launch","{}")[0].contains("\"success\":false")
     assert a.phase == DebugPhase.Configuring
 }
+
+test "terminate stops execution but disconnect closes the transport" {
+    let a = ledger_adapter()
+    let _ = packet(mut a,3,"configurationDone","{}")
+    let ended = packet(mut a,4,"terminate","{}")
+    assert ended.len() == 2 && ended[1].contains("\"event\":\"terminated\"")
+    assert a.phase == DebugPhase.Finished && a.current is .None
+    assert packet(mut a,5,"terminate","{}").len() == 1
+    let close = packet(mut a,6,"disconnect","{}")
+    assert close.len() == 1 && close[0].contains("\"success\":true")
+    assert a.phase == DebugPhase.Closed
+}
