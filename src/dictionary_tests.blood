@@ -47,3 +47,25 @@ test "has and get distinguish missing keys from nil values" {
     assert message("get(dict {},1,false)").contains("expected text")
     assert message("get(dict {},\"ab\")").contains("expects 3 arguments")
 }
+
+test "put inserts on both sides and replaces without modifying old versions" {
+    let source = "let base = dict { \"b\":2, \"δ\":4 }; let d = put(put(put(base,\"a\",1),\"c\",3),\"茶\",5);"
+    assert eval("$source str(d)")? == "dict {\"a\": 1, \"b\": 2, \"c\": 3, \"δ\": 4, \"茶\": 5}"
+    assert eval("$source let e = put(d,\"b\",[9]); [len(e), e[\"b\"], d[\"b\"], len(base)]")? == "[5, [9], 2, 2]"
+    assert eval("$source let f = put(d,\"a\",d); f[\"a\"][\"a\"]")? == "1"
+    assert eval("put([1,2],-1,4)")? == "[1, 4]"
+}
+
+test "removing a key is idempotent and keeps aliases intact" {
+    let s = "let a = dict { \"a\": nil, \"b\": false, \"c\": 2 }; let b = remove(a,\"b\");"
+    assert eval("$s [len(a), len(b), has(a,\"b\"), has(b,\"b\"), b==remove(b,\"b\")]")? == "[3, 2, true, false, true]"
+    assert eval("$s remove(remove(b,\"c\"),\"a\")")? == "dict {}"
+    assert eval("remove(dict {},\"absent\")")? == "dict {}"
+}
+
+test "dictionary editing validates keys and enforces depth on new entries" {
+    assert message("put(dict {},false,0)").contains("expected text")
+    assert message("remove([],\"key\")").contains("expected a dictionary")
+    let s = "var d = dict {}; for i in range(64) { d = put(dict {},\"k\",d); } d"
+    assert message(s).contains("dictionaries nested too deeply")
+}

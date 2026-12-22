@@ -82,3 +82,16 @@ fn field_value(fields: [Field], key: str) -> Option<Value> {
     if i < fields.len() && fields[i].key == key { return .Some { value: fields[i].value } }
     .None
 }
+
+fn edit_field(original: Vec<Field>, key: str, replacement: Option<Value>, at: u64) -> Value fails { Problem } {
+    let fields = original
+    let pos = field_position(fields, key)
+    let present = pos < fields.len() && fields[pos].key == key
+    if replacement is .Some { value } {
+        let field = Field { key, value }
+        if present { fields[pos] = field } else { fields.insert(pos, field) }
+    } else if present {
+        let _ = fields.remove(pos)
+    }
+    dictionary_value(fields, at)?
+}
