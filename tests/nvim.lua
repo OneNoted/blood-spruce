@@ -1,0 +1,54 @@
+local buf = vim.api.nvim_get_current_buf()
+vim.api.nvim_buf_set_name(buf, vim.fn.tempname() .. " tide.spr")
+vim.bo[buf].filetype = "spruce"
+local function write(lines)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+end
+
+write({ "let base=7;", "fn price(x){base+x}", '"🐟"; price(missing)' })
+local exited
+local id = assert(vim.lsp.start({
+  name = "spruce",
+  cmd = { "transfusion", "run", "--", "lsp" },
+  root_dir = vim.fn.getcwd(),
+  on_exit = function(code, signal)
+    exited = { code, signal }
+  end,
+}))
+local client = assert(vim.lsp.get_client_by_id(id))
+local function diagnostics(n)
+  assert(vim.wait(6000, function()
+    return #vim.diagnostic.get(buf) == n
+  end), vim.inspect(vim.diagnostic.get(buf)))
+  return vim.diagnostic.get(buf)
+end
+local issue = diagnostics(1)[1]
+assert(issue.lnum == 2 and issue.col == #'"🐟"; price(' and issue.message:find("missing"), vim.inspect(issue))
+write({ "let base=7;", "fn price(x){base+x}", '"🐟"; price(base)' })
+diagnostics(0)
+local doc = vim.lsp.util.make_text_document_params(buf)
+local function query(method, options)
+  local params = options or {}
+  params.textDocument = doc
+  local response, err = client:request_sync("textDocument/" .. method, params, 4000, buf)
+  assert(response and not response.err, vim.inspect(response or err))
+  return response.result
+end
+local symbols = query("documentSymbol")
+assert(#symbols == 2 and symbols[2].name == "price", vim.inspect(symbols))
+local call = { line = 2, character = 6 }
+local name = { line = 2, character = 12 }
+local def = query("definition", { position = call })
+assert(def.uri == doc.uri and def.range.start.line == 1 and def.range.start.character == 3)
+local hover = query("hover", { position = call })
+assert(hover.contents.value == "fn price(x)")
+local refs = query("references", { position = name, context = { includeDeclaration = false } })
+assert(#refs == 2)
+local edit = query("rename", { position = name, newName = "fare" })
+vim.lsp.util.apply_workspace_edit(edit, client.offset_encoding)
+local actual = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+assert(vim.deep_equal(actual, { "let fare=7;", "fn price(x){fare+x}", '"🐟"; price(fare)' }), vim.inspect(actual))
+client:stop()
+assert(vim.wait(6000, function() return exited ~= nil end))
+assert(vim.deep_equal(exited, { 0, 0 }), vim.inspect(exited))
+print("Neovim opened a Spruce buffer, fixed an error, navigated a call and renamed a captured local")
