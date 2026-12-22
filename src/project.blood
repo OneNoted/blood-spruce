@@ -23,7 +23,13 @@ fn schedule_imports(mut names: Vec<str>, file: Module) fails { Problem } {
     }
 }
 
-fn file_command(mode: str, entry: str, data: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { InputError } {
+struct Loaded {
+    files: Vec<Source>
+    modules: Vec<Module>
+    listing: Listing
+}
+
+fn read_project(entry: str, debugging: bool) -> Loaded needs { std.sys.Fs } fails { InputError } {
     let files: Vec<Source> = []
     let modules: Vec<Module> = []
     let names = [entry_name(entry)]
@@ -49,15 +55,7 @@ fn file_command(mode: str, entry: str, data: str) -> str needs { std.sys.Fs, std
             modules.push(file)
             size += text.len()
         }
-        let code = link_modules(modules)?
-        if mode == "deps" { return dependencies(files, modules)? }
-        if mode == "check" { return "ok\n" }
-        if mode == "profile" { return source_profile(files, measure(code)?) }
-        if mode == "filter" {
-            reading = data
-            return transform(code, load_input(data)?)?
-        }
-        run_code(code)?.output
+        Loaded { files, modules, listing:link_program(modules,debugging)? }
     } catch {
         Problem { at, reason, frames } => { fail InputError { why: source_problem(files, at, reason, frames) } },
         InputError { why } => { fail InputError { why: "$reading: $why" } },
@@ -66,6 +64,24 @@ fn file_command(mode: str, entry: str, data: str) -> str needs { std.sys.Fs, std
             fail InputError { why: "$site$path: $kind" }
         },
         std.Malformed { at } => { fail InputError { why: "$reading: invalid UTF-8 at byte $at" } },
+    }
+}
+
+fn file_command(mode: str, entry: str, data: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { InputError } {
+    let loaded = read_project(entry,false)?
+    let code = loaded.listing.code
+    let files = loaded.files
+    try {
+        if mode == "deps" { return dependencies(files,loaded.modules)? }
+        if mode == "check" { return "ok\n" }
+        if mode == "profile" { return source_profile(files, measure(code)?) }
+        if mode == "filter" { return transform(code, load_input(data)?)? }
+        run_code(code)?.output
+    } catch {
+        Problem { at, reason, frames } => { fail InputError { why:source_problem(files,at,reason,frames) } },
+        InputError { why } => { fail InputError { why:"$data: $why" } },
+        std.sys.IoError { path, kind } => { fail InputError { why:"$path: $kind" } },
+        std.Malformed { at } => { fail InputError { why:"$data: invalid UTF-8 at byte $at" } },
     }
 }
 

@@ -30,7 +30,7 @@ fn command(mode: str, source: str) -> str fails { Problem } {
 }
 
 fn usage() -> str {
-    "spruce (eval|tokens|disasm) SOURCE\nspruce (run|check|profile|deps) FILE\nspruce filter SCRIPT (DATA.json|-)\nspruce lsp"
+    "spruce (eval|tokens|disasm) SOURCE\nspruce (run|check|profile|deps) FILE\nspruce filter SCRIPT (DATA.json|-)\nspruce debug FILE [COMMAND...]\nspruce lsp"
 }
 
 pub fn main() -> u8 {
@@ -41,6 +41,7 @@ pub fn main() -> u8 {
             return 0u8
         }
         if mode == "lsp" && std.sys.Env.arg(1) is .None { return serve() }
+        if mode == "debug" && std.sys.Env.arg(1) is .Some { value } { return debug_cli(value) }
         let filter = mode == "filter"
         let file = filter || mode == "deps" || mode == "run" || mode == "check" || mode == "profile"
         let inline = mode == "eval" || mode == "tokens" || mode == "disasm"

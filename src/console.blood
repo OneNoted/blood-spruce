@@ -123,3 +123,27 @@ fn console_command(mut state: Console, line: str) -> str fails { Problem } {
     text.push(stop_text(state))
     text
 }
+
+fn debug_cli(path: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let index: u64 = 2
+    try {
+        let loaded = read_project(path,true)?
+        let state = console(loaded.files,loaded.listing)
+        std.sys.Stdio.print(stop_text(state))
+        while std.sys.Env.arg(index) is .Some { value } {
+            let text = console_command(mut state,value)?
+            std.sys.Stdio.print(text)
+            index += 1
+        }
+        if state.debug.halt == Halt.Fault { 1u8 } else { 0u8 }
+    } catch {
+        InputError { why } => {
+            std.sys.Stdio.eprintln(why)
+            1u8
+        },
+        Problem { reason, .. } => {
+            std.sys.Stdio.eprintln("command ${index-1}: $reason")
+            1u8
+        },
+    }
+}

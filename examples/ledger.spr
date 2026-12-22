@@ -1,0 +1,19 @@
+fn till(opening) {
+    var balance = opening;
+    fn post(amount) {
+        let next = balance + amount;
+        if next < 0 { return false; }
+        balance = next;
+        true
+    }
+    post
+}
+
+let register = till(60);
+for charge in [-24, -45, 50, -17] {
+    if register(charge) {
+        print "posted";
+    } else {
+        print "declined";
+    }
+}
