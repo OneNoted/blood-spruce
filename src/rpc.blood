@@ -38,7 +38,7 @@ fn request_id(obj: std.json.Value) -> Option<str> {
 }
 
 fn capabilities() -> str {
-    "{\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":1},\"serverInfo\":{\"name\":\"Spruce\"}}"
+    "{\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":1,\"definitionProvider\":true,\"referencesProvider\":true,\"documentHighlightProvider\":true},\"serverInfo\":{\"name\":\"Spruce\"}}"
 }
 
 fn rpc(mut server: Server, message: str) -> str {
@@ -72,5 +72,5 @@ fn rpc(mut server: Server, message: str) -> str {
         server.phase = .Closing
         return rpc_result(id,"null")
     }
-    rpc_error(id,-32601,"Method not found")
+    editor_request(server,id,method,json_field(obj,"params"))
 }

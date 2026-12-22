@@ -1,0 +1,31 @@
+namespace spruce
+
+fn query_at(server: Server, method: str, column: u64, options: str) -> str {
+    let client = server
+    rpc(mut client,"{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"textDocument/$method\",\"params\":{\"textDocument\":{\"uri\":\"untitled:script\"},\"position\":{\"line\":0,\"character\":$column}$options}}")
+}
+
+test "definition and references follow captures and ignore the inner x" {
+    let server = running_server()
+    let _ = open_text(mut server,"var x=0; {let x=2; x}; x=x+1; x")
+    let response = query_at(server,"definition",23,"")
+    assert response.contains("\"character\":4")
+    assert response.contains("\"character\":5")
+    assert !response.contains("\"character\":14")
+    let reads = query_at(server,"references",4,",\"context\":{\"includeDeclaration\":false}")
+    assert reads.split("untitled:script").len() == 4
+    let all = query_at(server,"references",4,",\"context\":{\"includeDeclaration\":true}")
+    assert all.split("untitled:script").len() == 5
+    let marks = query_at(server,"documentHighlight",4,"")
+    assert marks.split("\"kind\":3").len() == 3
+    assert marks.split("\"kind\":2").len() == 3
+}
+
+test "an invalid position is distinct from a point on whitespace" {
+    let server = running_server()
+    let _ = open_text(mut server,"\"🐾\"; len([])")
+    assert query_at(server,"definition",2,"").contains("-32602")
+    assert query_at(server,"definition",5,"") == rpc_result("21","null")
+    assert query_at(server,"definition",6,"") == rpc_result("21","null")
+    assert query_at(server,"references",6,"").contains("untitled:script")
+}
