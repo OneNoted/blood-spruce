@@ -102,7 +102,7 @@ fn dap_request(mut adapter: Adapter, request: Request) -> Reply needs { std.sys.
         return dap_sources(mut adapter,request)?
     }
     if cmd == "stackTrace" || cmd == "scopes" || cmd == "variables" || cmd == "evaluate" || cmd == "exceptionInfo" {
-        return dap_inspect(adapter,request)?
+        return dap_inspect(mut adapter,request)?
     }
     dap_resume(mut adapter,request)?
 }

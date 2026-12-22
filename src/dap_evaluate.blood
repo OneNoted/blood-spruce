@@ -1,8 +1,14 @@
 namespace spruce
 
-struct Evaluated { result: str, type: str, variablesReference: u64 = 0 }
+struct Evaluated {
+    result: str
+    type: str
+    variablesReference: u64
+    namedVariables: u64
+    indexedVariables: u64
+}
 
-fn dap_evaluate(handles: Handles, state: Console, args: std.json.Value) -> Reply fails { InputError } {
+fn dap_evaluate(mut handles: Handles, state: Console, args: std.json.Value) -> Reply fails { InputError } {
     let id = dap_count(args,"frameId",handles.first)?
     let index = dap_frame_id(handles,id)?
     let expr = json_string(args,"expression") ?? { fail InputError { why:"Missing watch expression" } }
@@ -11,7 +17,11 @@ fn dap_evaluate(handles: Handles, state: Console, args: std.json.Value) -> Reply
     } catch {
         Problem { reason, .. } => { fail InputError { why:reason } },
     }
-    let result = Evaluated { result:debug_text(value), type:type_name(value) }
+    let item = dap_variable(mut handles,expr,value)?
+    let result = Evaluated {
+        result:item.value, type:item.type, variablesReference:item.variablesReference,
+        namedVariables:item.namedVariables, indexedVariables:item.indexedVariables,
+    }
     Reply { body:std.json.encode(result) }
 }
 

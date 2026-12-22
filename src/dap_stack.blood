@@ -2,16 +2,24 @@ namespace spruce
 
 struct DapFrame { id: u64, name: str, source: DapSource, line: u64, column: u64 }
 struct DapScope { name: str, variablesReference: u64, namedVariables: u64, expensive: bool = false }
-struct DapVariable { name: str, value: str, type: str, variablesReference: u64 = 0 }
+struct DapVariable {
+    name: str
+    value: str
+    type: str
+    variablesReference: u64 = 0
+    namedVariables: u64 = 0
+    indexedVariables: u64 = 0
+}
 struct Page { start: u64, end: u64 }
 
 struct Handles {
     first: u64 = 1
     frames: u64 = 0
+    children: Vec<Children> = []
 }
 
 fn next_handles(handles: Handles, frames: u64) -> Handles {
-    Handles { first:handles.first+3*handles.frames, frames }
+    Handles { first:first_object(handles)+handles.children.len(), frames }
 }
 
 fn dap_count(args: std.json.Value, key: str, fallback: u64) -> u64 fails { InputError } {
@@ -64,8 +72,9 @@ fn dap_scopes(handles: Handles, state: Console, args: std.json.Value) -> Reply f
     Reply { body:"{\"scopes\":${std.json.encode(scopes)}}" }
 }
 
-fn dap_variables(handles: Handles, state: Console, args: std.json.Value) -> Reply fails { InputError } {
+fn dap_variables(mut handles: Handles, state: Console, args: std.json.Value) -> Reply fails { InputError } {
     let id = dap_count(args,"variablesReference",0)?
+    if id >= first_object(handles) { return dap_children(mut handles,id,args)? }
     let start = handles.first+handles.frames
     if id < start || id >= start+2*handles.frames { fail InputError { why:"Invalid or expired variable reference" } }
     let index = (id-start) % handles.frames
@@ -80,17 +89,23 @@ fn dap_variables(handles: Handles, state: Console, args: std.json.Value) -> Repl
     let result: Vec<DapVariable> = []
     for i in page.start..page.end {
         let item = items[i]
-        result.push(DapVariable { name:item.name, value:debug_text(item.value), type:type_name(item.value) })
+        result.push(dap_variable(mut handles,item.name,item.value)?)
     }
     Reply { body:"{\"variables\":${std.json.encode(result)}}" }
 }
 
-fn dap_inspect(adapter: Adapter, request: Request) -> Reply fails { InputError } {
+fn dap_inspect(mut adapter: Adapter, request: Request) -> Reply fails { InputError } {
     if adapter.phase != DebugPhase.Stopped { fail InputError { why:"Program is not stopped" } }
     let state = adapter.current ?? { fail InputError { why:"No program" } }
-    if request.command == "evaluate" { return dap_evaluate(adapter.handles,state,request.args)? }
     if request.command == "exceptionInfo" { return dap_exception(state,request)? }
     if request.command == "stackTrace" { return dap_stack(adapter,state,request)? }
     if request.command == "scopes" { return dap_scopes(adapter.handles,state,request.args)? }
-    dap_variables(adapter.handles,state,request.args)?
+    let handles = adapter.handles
+    let reply = if request.command == "evaluate" {
+        dap_evaluate(mut handles,state,request.args)?
+    } else {
+        dap_variables(mut handles,state,request.args)?
+    }
+    adapter.handles = handles
+    reply
 }
