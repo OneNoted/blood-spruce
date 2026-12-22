@@ -10,8 +10,8 @@ fn primes(limit, visit) {
             visit(n);
             if n * n <= limit {
                 passes = exclude(n, passes);
-            } else {};
-        } else {};
+            }
+        }
         n = n + 1;
     }
 }
@@ -19,7 +19,7 @@ fn primes(limit, visit) {
 fn count() {
     var total = 0;
     fn(n) {
-        if n == nil { return total; } else {};
+        if n == nil { return total; }
         total = total + 1;
         print n;
         total

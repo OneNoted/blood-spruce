@@ -55,7 +55,8 @@ fn assignment(mut c: Compiler, token: Token, depth: u64) fails { Problem } {
     c.code.push(Instruction { op: .Store { slot }, at: token.at })
 }
 
-fn sequence(mut c: Compiler, depth: u64) fails { Problem } {
+fn sequence(mut c: Compiler, depth: u64) -> bool fails { Problem } {
+    let has_value = false
     let base = c.names.len()
     loop {
         let token = c.tokens[c.here]
@@ -87,8 +88,18 @@ fn sequence(mut c: Compiler, depth: u64) fails { Problem } {
             c.code.push(constant(Value.Nil, at))
             break
         } else {
-            expression(mut c, 0, depth)?
-            if !symbol(c.tokens[c.here], ";") { break }
+            if word(token, "if") {
+                c.here += 1
+                if !conditional(mut c, at, depth+1, true)? {
+                    if symbol(c.tokens[c.here], ";") { c.here += 1 }
+                    c.code.push(Instruction { op: .Discard, at })
+                    continue
+                }
+                expression_tail(mut c, 0, depth)?
+            } else {
+                expression(mut c, 0, depth)?
+            }
+            if !symbol(c.tokens[c.here], ";") { has_value = true; break }
             c.here += 1
             c.code.push(Instruction { op: .Discard, at })
         }
@@ -98,4 +109,5 @@ fn sequence(mut c: Compiler, depth: u64) fails { Problem } {
         c.code.push(Instruction { op: .Release { base }, at })
         while c.names.len() > base { let _ = c.names.pop() }
     }
+    has_value
 }

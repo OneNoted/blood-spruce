@@ -1,31 +1,39 @@
 namespace spruce
 
-fn block(mut c: Compiler, depth: u64) fails { Problem } {
+fn block(mut c: Compiler, depth: u64) -> bool fails { Problem } {
     require_symbol(mut c, "{")?
-    sequence(mut c, depth)?
+    let has_value = sequence(mut c, depth)?
     require_symbol(mut c, "}")?
+    has_value
 }
 
-fn conditional(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
+fn conditional(mut c: Compiler, at: u64, depth: u64, allow_guard: bool) -> bool fails { Problem } {
     expression(mut c, 0, depth)?
     let branch = c.code.len()
     c.code.push(Instruction { op: .SkipFalse { target: 0 }, at })
-    block(mut c, depth)?
+    let produces = block(mut c, depth)?
     let next = c.tokens[c.here]
-    if !word(next, "else") { fail Problem { at: next.at, reason: "expected 'else'" } }
-    c.here += 1
     let jump = c.code.len()
     c.code.push(Instruction { op: .Jump { target: 0 }, at: next.at })
     c.code[branch].op = .SkipFalse { target: jump + 1 }
-    let otherwise = c.tokens[c.here]
-    if word(otherwise, "if") {
+    let complete = true
+    if word(next, "else") {
         c.here += 1
-        conditional(mut c, otherwise.at, depth + 1)?
+        let otherwise = c.tokens[c.here]
+        if word(otherwise, "if") {
+            c.here += 1
+            complete = conditional(mut c, otherwise.at, depth + 1, allow_guard && !produces)?
+        } else {
+            let _ = block(mut c, depth)?
+        }
     } else {
-        block(mut c, depth)?
+        if !allow_guard || produces { fail Problem { at: next.at, reason: "expected 'else'" } }
+        c.code.push(constant(Value.Nil, at))
+        complete = false
     }
     let end = c.code.len()
     c.code[jump].op = .Jump { target: end }
+    complete
 }
 
 fn while_loop(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
@@ -36,7 +44,7 @@ fn while_loop(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
     c.code.push(Instruction { op: .SkipFalse { target: 0 }, at })
     c.code.push(Instruction { op: .BeginLoop { start, end: 0 }, at })
     c.loops += 1
-    block(mut c, depth)?
+    let _ = block(mut c, depth)?
     c.loops -= 1
     c.code.push(Instruction { op: .EndLoop { again: true }, at })
     let end = c.code.len()

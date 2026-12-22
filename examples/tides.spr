@@ -15,10 +15,10 @@ fn window(row) {
         if reading == "" || int(reading) < 0 {
             start = i + 1;
             continue;
-        } else {};
+        }
         if i + 1 - start > best[1] - best[0] {
             best = [start, i + 1];
-        } else {};
+        }
     }
     let times = if best[1] == 0 {
         "closed"

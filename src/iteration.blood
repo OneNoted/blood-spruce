@@ -29,7 +29,7 @@ fn for_loop(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
     c.code.push(Instruction { op: .BeginFor { end: 0 }, at })
     c.names.push(Local { name: token.text, writable: false })
     c.loops += 1
-    block(mut c, depth)?
+    let _ = block(mut c, depth)?
     c.loops -= 1
     let _ = c.names.pop()
     c.code.push(Instruction { op: .EndLoop { again: true }, at })

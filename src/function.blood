@@ -60,7 +60,7 @@ fn function_body(mut c: Compiler, name: str, at: u64, depth: u64) fails { Proble
     let index = c.code.len()
     c.code.push(Instruction { op: .Function { name, arity, end: 0, plan: CapturePlan {} }, at })
     c.functions += 1
-    block(mut c, depth)?
+    let _ = block(mut c, depth)?
     c.functions -= 1
     c.code.push(Instruction { op: .Return, at: c.tokens[c.here - 1].at })
     let end = c.code.len()

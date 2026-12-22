@@ -8,6 +8,6 @@ let fare = if minutes <= 30 {
     65
 };
 var total = fare;
-if peak { total = total + 5; } else {};
+if peak { total = total + 5; }
 print "fare in crowns";
 print total;
