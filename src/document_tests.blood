@@ -1,0 +1,40 @@
+namespace spruce
+
+fn open_text(mut server: Server, source: str) -> str {
+    let encoded = std.json.encode(source)
+    rpc(mut server,"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"untitled:script\",\"version\":1,\"text\":$encoded}}}")
+}
+
+fn change_text(mut server: Server, source: str, version: i64) -> str {
+    let encoded = std.json.encode(source)
+    rpc(mut server,"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"untitled:script\",\"version\":$version},\"contentChanges\":[{\"text\":$encoded}]}}")
+}
+
+test "publish the scanner range and clear it on a successful compile" {
+    let server = running_server()
+    let result = open_text(mut server,"# 🚌\r\n\"🐾\"; missing")
+    assert result.contains("textDocument/publishDiagnostics")
+    assert result.contains("unknown name 'missing'")
+    assert result.contains("\"character\":6")
+    assert result.contains("\"character\":13")
+    assert result.contains("\"line\":1")
+    assert change_text(mut server,"let x=2; x/0",3).contains("\"diagnostics\":[]")
+    assert change_text(mut server,"bad",2) == ""
+    assert server.documents[0].source == "let x=2; x/0"
+    assert server.documents[0].marks.len() == 2
+}
+
+test "close clears diagnostics and a late change cannot reopen a document" {
+    let server = running_server()
+    let _ = open_text(mut server,"let x=")
+    let result = rpc(mut server,"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":\"untitled:script\"}}}")
+    assert result.contains("\"diagnostics\":[]")
+    assert server.documents.len() == 0
+    assert change_text(mut server,"42",4) == ""
+    assert server.documents.len() == 0
+}
+
+test "a full replacement has a text field and no range" {
+    let params = std.json.decode<std.json.Value>("{\"contentChanges\":[{\"text\":\"let x=2; x/0\"}]}")?
+    assert replacement_text(params) == (Option.Some { value:"let x=2; x/0" })
+}

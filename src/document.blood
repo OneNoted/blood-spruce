@@ -1,0 +1,102 @@
+namespace spruce
+
+struct Document {
+    uri: str
+    version: i64
+    source: str
+    map: TextMap
+    marks: Vec<Occurrence> = []
+}
+
+struct Span { start: Point, end: Point }
+struct Diagnostic { range: Span, severity: u64 = 1, source: str = "spruce", message: str }
+
+fn json_int(obj: std.json.Value, key: str) -> Option<i64> {
+    let item = json_field(obj,key)
+    if item is .Number { value } {
+        try {
+            return .Some { value: decimal(value.text,0)? }
+        } catch {
+            Problem { .. } => { return .None },
+        }
+    }
+    .None
+}
+
+fn document_index(server: Server, uri: str) -> Option<u64> {
+    for i: u64 in 0..server.documents.len() {
+        if server.documents[i].uri == uri { return .Some { value:i } }
+    }
+    .None
+}
+
+fn editor_span(doc: Document, start: u64, end: u64) -> Span {
+    Span { start:point(doc.map,start), end:point(doc.map,end) }
+}
+
+fn diagnostic_span(doc: Document, at: u64) -> Span {
+    let s = doc.source
+    let end = at
+    if end < s.len() && s.byte(end) != '\n' && s.byte(end) != '\r' {
+        end += 1
+        if word_start(s.byte(at)) || std.text.is_ascii_digit(s.byte(at)) {
+            while end < s.len() && (word_start(s.byte(end)) || std.text.is_ascii_digit(s.byte(end))) { end += 1 }
+        } else {
+            while end < s.len() && (s.byte(end) & 192) == 128 { end += 1 }
+        }
+    }
+    editor_span(doc,at,end)
+}
+
+fn publish_diagnostics(uri: str, version: i64, diagnostics: Vec<Diagnostic>) -> str {
+    let data = std.json.encode(diagnostics)
+    let name = std.json.encode(uri)
+    "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":$name,\"version\":$version,\"diagnostics\":$data}}"
+}
+
+fn analyze(mut doc: Document) -> Vec<Diagnostic> {
+    try {
+        doc.marks = index_names(doc.source)?
+        []
+    } catch {
+        Problem { at, reason, .. } => {
+            [Diagnostic { range:diagnostic_span(doc,at), message:reason }]
+        },
+    }
+}
+
+fn replacement_text(params: std.json.Value) -> Option<str> {
+    let changes = json_field(params,"contentChanges")
+    if changes is .List { items } {
+        if items.len() == 0 { return .None }
+        let last = items[items.len()-1]
+        if !(json_field(last,"range") is .Null) { return .None }
+        return json_string(last,"text")
+    }
+    .None
+}
+
+fn synchronize(mut server: Server, method: str, params: std.json.Value) -> str {
+    let item = json_field(params,"textDocument")
+    let uri = json_string(item,"uri") ?? { return "" }
+    let existing = document_index(server,uri)
+    if method == "textDocument/didClose" {
+        let index = existing ?? { return "" }
+        let old = server.documents.remove(index)
+        return publish_diagnostics(uri,old.version,[])
+    }
+    let version = json_int(item,"version") ?? { return "" }
+    let source = ""
+    if method == "textDocument/didOpen" {
+        source = json_string(item,"text") ?? { return "" }
+    } else if method == "textDocument/didChange" {
+        let index = existing ?? { return "" }
+        if version <= server.documents[index].version { return "" }
+        source = replacement_text(params) ?? { return "" }
+    } else { return "" }
+    let doc = Document { uri, version, source, map: text_map(if source.len() <= TEXT_LIMIT { source } else { "" }) }
+    let diagnostics = analyze(mut doc)
+    if existing is .Some { value } { server.documents[value] = doc }
+    else { server.documents.push(doc) }
+    publish_diagnostics(uri,version,diagnostics)
+}

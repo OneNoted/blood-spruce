@@ -104,5 +104,62 @@ def lifecycle():
     print("JSON-RPC handshake, UTF-8 frames, live pipe flushing and shutdown passed")
 
 
+URI = "untitled:harbor.spr"
+
+
+def notify(client, event, doc, **extra):
+    client.send(request("textDocument/did" + event, {"textDocument": doc, **extra}))
+
+
+def open_doc(client, text, uri=URI):
+    notify(
+        client, "Open", {"uri": uri, "languageId": "spruce", "version": 1, "text": text}
+    )
+    return diagnosis(client, uri, 1)
+
+
+def diagnosis(client, uri, version):
+    data = client.receive()
+    assert data["method"] == "textDocument/publishDiagnostics", data
+    params = data["params"]
+    assert params["uri"] == uri and params["version"] == version, params
+    return params["diagnostics"]
+
+
+def diagnostics():
+    with session() as client:
+        caps = client.call("initialize", {"capabilities": {}})["capabilities"]
+        assert caps["textDocumentSync"] == 1
+        errors = open_doc(client, '#å\r\n"🐧"; unknown')
+        assert len(errors) == 1 and errors[0]["severity"] == 1, errors
+        assert errors[0]["range"] == {
+            "start": {"line": 1, "character": 6},
+            "end": {"line": 1, "character": 13},
+        }
+        other = "untitled:帰"
+        assert open_doc(client, "let n=1; n/0", other) == []
+        notify(
+            client,
+            "Change",
+            {"uri": URI, "version": 3},
+            contentChanges=[{"text": "let t="}, {"text": "import q; q(1)"}],
+        )
+        assert diagnosis(client, URI, 3) == []
+        notify(
+            client,
+            "Change",
+            {"uri": URI, "version": 2},
+            contentChanges=[{"text": "missing"}],
+        )
+        notify(client, "Close", {"uri": other})
+        assert diagnosis(client, other, 1) == []
+        notify(client, "Close", {"uri": URI})
+        assert diagnosis(client, URI, 3) == []
+    print(
+        "Two unsaved buffers, UTF-16 diagnostic ranges and stale change handling passed"
+    )
+
+
 if __name__ == "__main__":
     lifecycle()
+    diagnostics()

@@ -3,7 +3,7 @@ namespace spruce
 @derive(Copy, Eq)
 enum Phase { Fresh, Running, Closing, Done, Aborted }
 
-struct Server { phase: Phase = .Fresh }
+struct Server { phase: Phase = .Fresh, documents: Vec<Document> = [] }
 
 fn rpc_error(id: str, code: i64, reason: str) -> str {
     let message = std.json.encode(reason)
@@ -38,7 +38,7 @@ fn request_id(obj: std.json.Value) -> Option<str> {
 }
 
 fn capabilities() -> str {
-    "{\"capabilities\":{\"positionEncoding\":\"utf-16\"},\"serverInfo\":{\"name\":\"Spruce\"}}"
+    "{\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":1},\"serverInfo\":{\"name\":\"Spruce\"}}"
 }
 
 fn rpc(mut server: Server, message: str) -> str {
@@ -55,6 +55,8 @@ fn rpc(mut server: Server, message: str) -> str {
     if id == "" {
         if method == "exit" {
             server.phase = if server.phase == .Closing { .Done } else { .Aborted }
+        } else if server.phase == .Running {
+            return synchronize(mut server,method,json_field(obj,"params"))
         }
         return ""
     }
