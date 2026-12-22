@@ -1,0 +1,38 @@
+namespace spruce
+
+fn accepts_fix(params: std.json.Value) -> bool {
+    let context = json_field(params,"context")
+    let only = json_field(context,"only")
+    if only is .List { items } {
+        for kind in items {
+            if kind is .Str { value:"quickfix" } { return true }
+        }
+        return false
+    }
+    only is .Null
+}
+
+fn code_actions(doc: Document, id: str, params: std.json.Value) -> str {
+    let none = rpc_result(id,"[]")
+    let error = doc.unbound ?? { return none }
+    if !accepts_fix(params) { return none }
+    let range = json_field(params,"range")
+    let invalid = rpc_error(id,-32602,"Invalid action range")
+    let start = query_offset(doc,json_field(range,"start")) ?? { return invalid }
+    let end = query_offset(doc,json_field(range,"end")) ?? { return invalid }
+    if start > end { return invalid }
+    let past = error.at+error.name.len()
+    if start >= past || end < error.at || (end == error.at && start != end) { return none }
+    let changes = spelling_choices(doc)
+    let preferred = changes.len() == 1
+    let token = editor_span(doc,error.at,past)
+    let actions = "["
+    for name in changes {
+        if actions.len() > 1 { actions.push(",") }
+        let title = std.json.encode("Change '${error.name}' to '$name'")
+        let edit = workspace_edit(doc,[TextEdit { range:token, newText:name }])
+        actions.push("{\"title\":$title,\"kind\":\"quickfix\",\"isPreferred\":$preferred,\"edit\":$edit}")
+    }
+    actions.push("]")
+    rpc_result(id,actions)
+}

@@ -10,8 +10,7 @@ fn query_document(server: Server, params: std.json.Value) -> Option<Document> {
     .Some { value:server.documents[index] }
 }
 
-fn query_offset(doc: Document, params: std.json.Value) -> Option<u64> {
-    let pos = json_field(params,"position")
+fn query_offset(doc: Document, pos: std.json.Value) -> Option<u64> {
     let line = json_int(pos,"line") ?? { return .None }
     let column = json_int(pos,"character") ?? { return .None }
     if line < 0 || column < 0 || line > 2147483647 || column > 2147483647 { return .None }
@@ -52,12 +51,13 @@ fn editor_request(server: Server, id: str, method: str, params: std.json.Value) 
        method != "textDocument/documentHighlight" && method != "textDocument/prepareRename" &&
        method != "textDocument/rename" && method != "textDocument/hover" &&
        method != "textDocument/documentSymbol" && method != "textDocument/completion" &&
-       method != "textDocument/signatureHelp" {
+       method != "textDocument/signatureHelp" && method != "textDocument/codeAction" {
         return rpc_error(id,-32601,"Method not found")
     }
     let doc = query_document(server,params) ?? { return rpc_error(id,-32602,"Document is not open") }
     if method == "textDocument/documentSymbol" { return rpc_result(id,outline(doc)) }
-    let at = query_offset(doc,params) ?? { return rpc_error(id,-32602,"Invalid position") }
+    if method == "textDocument/codeAction" { return code_actions(doc,id,params) }
+    let at = query_offset(doc,json_field(params,"position")) ?? { return rpc_error(id,-32602,"Invalid position") }
     if method == "textDocument/signatureHelp" { return rpc_result(id,signature_help(doc.source,at)) }
     if method == "textDocument/completion" { return rpc_result(id,completions(doc,at)) }
     let selected = occurrence_at(doc.marks,at) ?? { return rpc_result(id,"null") }
@@ -75,6 +75,12 @@ fn editor_request(server: Server, id: str, method: str, params: std.json.Value) 
 
 struct TextEdit { range: Span, newText: str }
 
+fn workspace_edit(doc: Document, changes: Vec<TextEdit>) -> str {
+    let uri = std.json.encode(doc.uri)
+    let edits = std.json.encode(changes)
+    "{\"changes\":{$uri:$edits}}"
+}
+
 fn workspace_rename(doc: Document, id: str, selected: u64, params: std.json.Value) -> str {
     let name = json_string(params,"newName") ?? { return rpc_error(id,-32602,"Missing newName") }
     try {
@@ -84,9 +90,7 @@ fn workspace_rename(doc: Document, id: str, selected: u64, params: std.json.Valu
             let range = editor_span(doc,edit.start,edit.end)
             changes.push(TextEdit { range, newText:edit.text })
         }
-        let uri = std.json.encode(doc.uri)
-        let edits = std.json.encode(changes)
-        rpc_result(id,"{\"changes\":{$uri:$edits}}")
+        rpc_result(id,workspace_edit(doc,changes))
     } catch {
         Problem { reason, .. } => rpc_error(id,-32803,reason),
     }
