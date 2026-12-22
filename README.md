@@ -76,3 +76,12 @@ mise run run -- run examples/tides.spr
 ```
 
 The first expression returns `[1, [5, 3], [9, 5, 3, 1]]`. The second sums three signed fields to get 14. The [tide table](examples/tides.spr) finds the longest open interval at each station. Read the [sequence guide](docs/releases/v0.4.0.md) for indexing, loop bindings and builtins.
+
+## Records and JSON filters
+
+```sh
+mise run run -- filter examples/dispatch.spr examples/orders.json
+mise run run -- eval 'let d = dict {"station":"North","depth":3}; to_json(put(d,"depth",4))'
+```
+
+The [dispatch script](examples/dispatch.spr) reports 33 shipped units across three regions and one pending order. Filter programs can read a document from a file or stdin. See the [dictionary and filter guide](docs/releases/v0.5.0.md) for missing fields, ordering, limits and a CSV pipeline using Quarry.
