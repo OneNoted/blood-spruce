@@ -17,9 +17,13 @@ const shop = readFileSync("examples/shop.spr", "utf8");
 const { lines, answer } = spruce.record(shop);
 assert.equal(answer.diagnostics[0].message, 'missing key "jam"');
 const stockAt = (moves) => spruce.revisit(shop, moves).frames[0].variables.findIndex(({ name }) => name === "stock");
-const changes = [lines.length];
-while (changes.length < 4) changes.push(spruce.lastChange(shop, changes.at(-1) - 1, 0, stockAt(changes.at(-1) - 1)));
-assert.deepEqual(changes.slice(1).map((moves) => lines[moves - 1] + 1), [5, 6, 5]);
+const changed = [];
+for (let moves = lines.length - 1; changed.length < 3; ) {
+  const change = spruce.lastChange(shop, moves, 0, stockAt(moves));
+  changed.push(change.line + 1);
+  moves = change.moves - 1;
+}
+assert.deepEqual(changed, [5, 6, 5]);
 
 const started = performance.now();
 for (const endless of ["while true {}", "let xs = range(60000); while true { to_json(xs); }"]) {

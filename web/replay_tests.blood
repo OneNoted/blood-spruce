@@ -78,29 +78,45 @@ test "the last change of a variable is where one move shows another value" {
                 for i in 1..moves + 1 {
                     if seen(moments[i], name, depth) != seen(moments[i - 1], name, depth) { expected = .Some(i) }
                 }
-                assert last_change(source, 1000, moves, f, v) == expected
+                let found: Option<u64> = if last_change(source, 1000, moves, f, v) is .Some(change) { .Some(change.moves) } else { .None }
+                assert found == expected
             }
         }
     }
 }
 
+fn change_of(source: str, name: str, moves: u64) -> Change fails { std.NotFound } {
+    let frames = revisit(source, 100_000, moves).frames.clone()
+    let last = frames.len() - 1
+    let index = frames[last].variables.find_index({ v => v.name == name }) ?? { fail std.NotFound {} }
+    last_change(source, 100_000, moves, last, index) ?? { fail std.NotFound {} }
+}
+
 test "a captured variable is followed through every call that sees it" {
     let last = record(SHOP, 1000).lines.len() - 1
+    let jam = change_of(SHOP, "jam", last)?
+    assert jam.line == 2
+    assert seen(revisit(SHOP, 1000, jam.moves), "jam", 0) == .Some("0")
+    assert seen(revisit(SHOP, 1000, jam.moves - 1), "jam", 0) == .Some("2")
     let crash = revisit(SHOP, 1000, last)
-    let jam = crash.frames[0].variables.find_index({ v => v.name == "jam" })
-    let .Some(index) = jam else { fail std.NotFound {} }
-    let .Some(changed) = last_change(SHOP, 1000, last, 0, index) else { fail std.NotFound {} }
-    assert seen(revisit(SHOP, 1000, changed), "jam", 0) == .Some("0")
-    assert seen(revisit(SHOP, 1000, changed - 1), "jam", 0) == .Some("2")
-    let first = last_change(SHOP, 1000, 1, 0, 0)
-    assert first == .Some(1)
+    let index = crash.frames[0].variables.find_index({ v => v.name == "jam" }) ?? { fail std.NotFound {} }
+    assert last_change(SHOP, 1000, last, 0, index) == .Some(jam)
+    assert change_of(SHOP, "jam", 1)? == (Change { moves: 1, line: 0 })
+}
+
+test "a change belongs to the statement that made it, not to the last one that ran" {
+    let source = "fn twice(x) {\n x * 2\n}\nvar t = 1;\nfor i in range(3) {\n t = twice(t);\n print i;\n}\nt / 0"
+    let last = record(source, 1000).lines.len() - 1
+    assert change_of(source, "t", last)?.line == 5
+    let inside = record(source, 1000).lines.view_of().find_index({ line => line == .Some(1) }) ?? { fail std.NotFound {} }
+    let .Some(parameter) = last_change(source, 1000, inside, 0, 0) else { fail std.NotFound {} }
+    assert parameter == (Change { moves: inside, line: 5 })
+    assert change_of(source, "i", last - 2)?.line == 4
 }
 
 test "a change is found however far back it lies" {
     let source = "let old = [1]; let more = range(2000); var n = 0; while true { n = n + 1; more + [n]; }"
     let last = record(source, 100_000).lines.len() - 1
-    let end = revisit(source, 100_000, last)
-    let .Some(index) = end.frames[0].variables.find_index({ v => v.name == "old" }) else { fail std.NotFound {} }
-    assert last > 1000 && last_change(source, 100_000, last, 0, index) == .Some(1)
+    assert last > 1000 && change_of(source, "old", last)?.moves == 1
     assert last_change(source, 100_000, last, 0, 99) == .None && last_change("let a =", 1000, 1, 0, 0) == .None
 }

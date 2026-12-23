@@ -22,7 +22,7 @@ pub struct StackFrame {
     priv end: u64
 }
 
-pub struct Variable { pub name: str, pub value: Value, pub captured: bool }
+pub struct Variable { pub name: str, pub value: Value, pub captured: bool, pub binding: u64 }
 
 pub fn Debugger.new(move program: Program, limit: u64 = STEP_LIMIT) -> Debugger {
     let vm = Machine.new(program, limit)
@@ -155,7 +155,8 @@ pub fn Debugger.variables(d: Debugger, index: u64) -> Vec<Variable> {
         next = binding.outer
         if variables.any({ v => v.name == binding.name }) { continue }
         if d.read(selected, id) is .Some(value) {
-            variables.push(Variable { name: binding.name.clone(), value, captured: binding.function != function })
+            let captured = binding.function != function
+            variables.push(Variable { name: binding.name.clone(), value, captured, binding: id })
         }
     }
     variables

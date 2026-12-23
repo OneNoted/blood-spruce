@@ -58,7 +58,7 @@ priv fn describe(d: spruce.Debugger, source: spruce.Source, index: u64) -> Frame
     Frame { name: frame.name.clone(), start: source.position(frame.at), variables }
 }
 
-priv struct Sought { name: str, captured: bool, depth: u64 }
+priv struct Sought { name: str, captured: bool, binding: u64, depth: u64 }
 
 priv fn Sought.value(s: Sought, d: spruce.Debugger) -> Option<spruce.Value> {
     let depth = d.vm.depth()
@@ -73,13 +73,25 @@ priv fn value_of(d: spruce.Debugger, frame: u64, name: str) -> Option<spruce.Val
     .None
 }
 
-pub fn last_change(text: str, limit: u64, moves: u64, frame: u64, variable: u64) -> Option<u64> {
+priv fn Sought.changing_line(s: Sought, d: spruce.Debugger, source: spruce.Source) -> u64 {
+    let binding = d.program.bindings[s.binding]
+    if binding.role == .Iterator { return source.position(binding.at).line }
+    let depth = d.vm.depth()
+    let in_closure = d.variables(0).any({ v => v.captured && v.name == s.name })
+    let frame = if in_closure || s.depth > depth { 0 } else { depth - s.depth }
+    source.position(d.stack()[frame].at).line
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct Change { pub moves: u64, pub line: u64 }
+
+pub fn last_change(text: str, limit: u64, moves: u64, frame: u64, variable: u64) -> Option<Change> {
     let project = spruce.Project.new("<code>")
     let program = compile(mut project, text) catch { Answer { .. } => return .None }
     let there = replay(program.clone(), limit, moves)
-    let spruce.Variable { name, captured, .. } = there.variables(frame).get_cloned(variable)?
-    let sought = Sought { name, captured, depth: there.vm.depth() - frame }
-    let d = spruce.Debugger.new(program, limit)
+    let spruce.Variable { name, captured, binding, .. } = there.variables(frame).get_cloned(variable)?
+    let sought = Sought { name, captured, binding, depth: there.vm.depth() - frame }
+    let d = spruce.Debugger.new(program.clone(), limit)
     let value = sought.value(d)
     let before = value.map({ move v => shown(d.vm, v) })
     let collections = d.vm.heap.collections
@@ -95,5 +107,7 @@ pub fn last_change(text: str, limit: u64, moves: u64, frame: u64, variable: u64)
         if after != before { last = .Some(number) }
         before = after
     }
-    last
+    let .Some(number) = last else { return .None }
+    let line = sought.changing_line(replay(program, limit, number - 1), project.sources.files[0])
+    .Some(Change { moves: number, line })
 }
