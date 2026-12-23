@@ -137,7 +137,7 @@ priv fn filtered(filter: Filter) -> str needs { std.sys.Fs, std.sys.Stdio } fail
     let project = open(filter.script)?
     let program = compile(project)?
     let from_stdin = filter.data == "-"
-    let json = if from_stdin { read_input()? } else { read(filter.data, spruce.TEXT_LIMIT)? }
+    let json = if from_stdin { read_input()? } else { read(filter.data)? }
     try { "${program.filter(json, filter.steps)?}\n" } catch {
         spruce.Crash { at, fault, trace } => fail refuse(project, spruce.Problem { at, message: fault.message(), trace }),
         fault => fail Failure { message: "${if from_stdin { "standard input" } else { filter.data }}: ${fault.message()}" },

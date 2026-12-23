@@ -43,6 +43,9 @@ test "a file that cannot be read is reported where it was asked for" {
     assert missing.error == "trip/main.spr:1:8: cannot read trip/fare.spr: No such file or directory\nimport fare;\n       ^\n"
     let large = spruce_with(["check", "a.spr"], [("a.spr", std.text.repeat("#", 1_048_577))])?
     assert large.error == "a.spr is larger than 1 MiB\n"
+    let half = std.text.repeat("#", 600_000)
+    let both = spruce_with(["check", "a.spr"], [("a.spr", "import b;$half"), ("b.spr", half)])?
+    assert both.error.starts_with("a.spr:1:8: project source exceeds 1 MiB\n")
     provide { std.sys.Stdio.Capture, std.sys.MemFs } {
         std.sys.Fs.write("a.spr", b"\xff")?
         assert respond(["run", "a.spr"]) == 1
@@ -63,6 +66,7 @@ test "filter maps a document from a file or standard input" {
     assert spruce_with(["filter", "sum.spr"], files, "[]")?.out == "{\"total\":0}\n"
     assert spruce_with(["filter", "sum.spr", "-"], files, "[1,]")?.error == "standard input: JSON byte 3: expected a JSON value\n"
     assert spruce_with(["filter", "sum.spr", "none.json"], files)?.error == "cannot read none.json: No such file or directory\n"
+    assert spruce_with(["filter", "sum.spr"], files, std.text.repeat(" ", 1_048_577))?.error == "standard input is larger than 1 MiB\n"
 }
 
 test "a filter returns one value and prints nothing" {

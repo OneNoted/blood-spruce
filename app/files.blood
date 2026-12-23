@@ -14,10 +14,10 @@ pub fn open(path: str) -> spruce.Project needs { std.sys.Fs } fails { Failure } 
     let folder = std.path.parent(path) ?? ""
     let name = std.path.file_name(path) ?? path.clone()
     let project = spruce.Project.new(name.strip_suffix(".spr") ?? name)
-    load(mut project, path.clone(), read(path, project.room())?)?
+    load(mut project, path.clone(), read(path)?)?
     while project.next() is .Some(wanted) {
         let file = std.path.join(folder, "${wanted.name}.spr")
-        let text = try { read(file, project.room())? } catch {
+        let text = try { read(file)? } catch {
             Failure { message } => fail refuse(project, spruce.Problem { at: wanted.at, message }),
         }
         load(mut project, file, text)?
@@ -36,21 +36,32 @@ priv fn load(mut project: spruce.Project, move path: str, move text: str) fails 
     try { project.add(path, text)? } catch { e => fail refuse(project, e.problem()) }
 }
 
-pub fn read(path: str, limit: u64) -> str needs { std.sys.Fs } fails { Failure } {
-    try {
-        if std.sys.Fs.stat(path)?.len > limit { fail Failure { message: "$path is larger than 1 MiB" } }
-        std.sys.Fs.read_text(path)?
-    } catch {
+pub fn read(path: str) -> str needs { std.sys.Fs } fails { Failure } {
+    let bytes = try { read_bounded(path)? } catch {
         std.sys.IoError { kind, .. } => fail Failure { message: "cannot read $path: ${kind.message()}" },
-        std.Malformed { at } => fail Failure { message: "cannot read $path: invalid UTF-8 at byte $at" },
-        failure => fail failure,
     }
+    decode(bytes, path)?
+}
+
+priv fn read_bounded(path: str) -> std.bytes.Bytes needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let bytes = std.bytes.Bytes.new()
+    while bytes.len() <= spruce.TEXT_LIMIT && std.sys.Fs.read_some(fd, mut bytes)? > 0 {}
+    bytes
 }
 
 pub fn read_input() -> str needs { std.sys.Stdio } fails { Failure } {
-    let bytes = try { std.sys.Stdio.read_all_bytes(spruce.TEXT_LIMIT)? } catch {
-        std.sys.IoError { kind: .Invalid, .. } => fail Failure { message: "standard input is larger than 1 MiB" },
+    let bytes = std.bytes.Bytes.new()
+    try { while bytes.len() <= spruce.TEXT_LIMIT && std.sys.Stdio.read_in(mut bytes)? > 0 {} } catch {
         std.sys.IoError { kind, .. } => fail Failure { message: "cannot read standard input: ${kind.message()}" },
     }
-    bytes.into_str() ?? { fail Failure { message: "standard input: invalid UTF-8" } }
+    decode(bytes, "standard input")?
+}
+
+priv fn decode(move bytes: std.bytes.Bytes, name: str) -> str fails { Failure } {
+    if bytes.len() > spruce.TEXT_LIMIT { fail Failure { message: "$name is larger than 1 MiB" } }
+    bytes.into_str() catch {
+        std.Malformed { at } => fail Failure { message: "cannot read $name: invalid UTF-8 at byte $at" },
+    }
 }

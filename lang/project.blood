@@ -18,7 +18,7 @@ pub fn Project.new(move entry: str) -> Project {
 
 pub fn Project.next(p: Project) -> Option<Wanted> { p.wanted.get_cloned(p.modules.len()) }
 
-pub fn Project.room(p: Project) -> u64 {
+priv fn Project.room(p: Project) -> u64 {
     let used: u64 = 0
     for file in p.sources.files { used += file.text.len() }
     TEXT_LIMIT - used
