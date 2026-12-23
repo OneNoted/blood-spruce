@@ -3,23 +3,12 @@ namespace spruce
 pub const TEXT_LIMIT: u64 = 1_048_576
 
 @derive(Copy, Eq, Show, std.Json)
-pub struct Position {
-    pub line: u64
-    @std.Json(rename: "character") pub column: u64
-}
+pub struct Position { pub line: u64, @std.Json(rename: "character") pub column: u64 }
 
 @derive(Copy, Eq, Show, std.Json)
-pub struct Range {
-    pub start: Position
-    pub end: Position
-}
+pub struct Range { pub start: Position, pub end: Position }
 
-pub struct Source {
-    pub path: str
-    pub text: str
-    pub start: u64
-    priv lines: Vec<u64>
-}
+pub struct Source { pub path: str, pub text: str, pub start: u64, priv lines: Vec<u64> }
 
 pub fn Source.new(move path: str, move text: str, start: u64 = 0) -> Source {
     let lines = line_starts(text)
@@ -82,16 +71,9 @@ pub fn after_scalar(text: str, at: u64) -> u64 {
     text.skip_bytes(at + 1, { c => c & 192 == 128 })
 }
 
-pub struct Site {
-    pub name: str
-    pub at: u64
-}
+pub struct Site { pub name: str, pub at: u64 }
 
-pub struct Problem {
-    pub at: u64
-    pub message: str
-    pub trace: Vec<Site> = []
-}
+pub struct Problem { pub at: u64, pub message: str, pub trace: Vec<Site> = [] }
 
 pub struct Sources { pub files: Vec<Source> = [] }
 

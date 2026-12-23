@@ -32,7 +32,7 @@ test "checking never runs the script, and imports have nowhere to come from" {
 
 test "an answer is written only when the buffer holds all of it" {
     let small: [u8; 8] = [7; 8]
-    assert c_text("1", mut small) == 71 && small[0] == 7
+    assert c_text("1", mut small) == 65 && small[0] == 7
     let large: [u8; 128] = [0; 128]
     let length = c_text("1", mut large)
     assert std.text.from_utf8_slice(large[..length.to_u64()])? == answer("1", .Some(100))

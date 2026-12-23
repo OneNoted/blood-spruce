@@ -23,11 +23,7 @@ pub enum Fault {
     MemoryLimit
 }
 
-pub struct Crash {
-    pub at: u64
-    pub fault: Fault
-    pub trace: Vec<Site> = []
-}
+pub struct Crash { pub at: u64, pub fault: Fault, pub trace: Vec<Site> = [] }
 
 pub fn Crash.problem(c: Crash) -> Problem {
     Problem { at: c.at, message: c.fault.message(), trace: c.trace.clone() }

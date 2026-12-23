@@ -1,20 +1,13 @@
 namespace spruce.app
 
 @derive(std.Json)
-pub struct DocumentItem {
-    pub uri: str
-    pub version: i64 = 0
-    pub text: str = ""
-}
+pub struct DocumentItem { pub uri: str, pub version: i64 = 0, pub text: str = "" }
 
 @derive(std.Json)
 pub struct DocumentParams { @std.Json(rename: "textDocument") pub document: DocumentItem }
 
 @derive(std.Json)
-pub struct TextChange {
-    pub text: str
-    pub range: Option<spruce.Range> = .None
-}
+pub struct TextChange { pub text: str, pub range: Option<spruce.Range> = .None }
 
 @derive(std.Json)
 pub struct DidChange {
@@ -52,61 +45,31 @@ pub struct Diagnostic {
 }
 
 @derive(std.Json)
-pub struct Notification {
-    pub jsonrpc: str = "2.0"
-    pub method: str
-    pub params: PublishDiagnostics
-}
+pub struct Notification { pub jsonrpc: str = "2.0", pub method: str, pub params: PublishDiagnostics }
 
 @derive(std.Json)
-pub struct PublishDiagnostics {
-    pub uri: str
-    pub version: i64
-    pub diagnostics: Vec<Diagnostic>
-}
+pub struct PublishDiagnostics { pub uri: str, pub version: i64, pub diagnostics: Vec<Diagnostic> }
 
 @derive(std.Json)
-pub struct Location {
-    pub uri: str
-    pub range: spruce.Range
-}
+pub struct Location { pub uri: str, pub range: spruce.Range }
 
 @derive(Copy, std.Json)
-pub struct Highlight {
-    pub range: spruce.Range
-    pub kind: u64
-}
+pub struct Highlight { pub range: spruce.Range, pub kind: u64 }
 
 @derive(std.Json)
-pub struct Markup {
-    pub kind: str = "plaintext"
-    pub value: str
-}
+pub struct Markup { pub kind: str = "plaintext", pub value: str }
 
 @derive(std.Json)
-pub struct Hover {
-    pub contents: Markup
-    pub range: spruce.Range
-}
+pub struct Hover { pub contents: Markup, pub range: spruce.Range }
 
 @derive(std.Json)
-pub struct SymbolInformation {
-    pub name: str
-    pub kind: u64
-    pub location: Location
-}
+pub struct SymbolInformation { pub name: str, pub kind: u64, pub location: Location }
 
 @derive(std.Json)
-pub struct DocumentLink {
-    pub range: spruce.Range
-    pub target: str
-}
+pub struct DocumentLink { pub range: spruce.Range, pub target: str }
 
 @derive(std.Json)
-pub struct TextEdit {
-    pub range: spruce.Range
-    @std.Json(rename: "newText") pub text: str
-}
+pub struct TextEdit { pub range: spruce.Range, @std.Json(rename: "newText") pub text: str }
 
 @derive(std.Json)
 pub struct WorkspaceEdit { pub changes: Map<str, Vec<TextEdit>> }
@@ -131,10 +94,7 @@ pub struct CompletionItem {
 pub struct ParameterInformation { pub label: str }
 
 @derive(std.Json)
-pub struct SignatureInformation {
-    pub label: str
-    pub parameters: Vec<ParameterInformation>
-}
+pub struct SignatureInformation { pub label: str, pub parameters: Vec<ParameterInformation> }
 
 @derive(std.Json)
 pub struct SignatureHelp {

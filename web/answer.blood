@@ -1,17 +1,10 @@
 namespace spruce.web
 
 @derive(std.Json)
-pub struct Caller {
-    pub name: str
-    pub start: spruce.Position
-}
+pub struct Caller { pub name: str, pub start: spruce.Position }
 
 @derive(std.Json)
-pub struct Diagnostic {
-    pub message: str
-    pub range: spruce.Range
-    pub trace: Vec<Caller>
-}
+pub struct Diagnostic { pub message: str, pub range: spruce.Range, pub trace: Vec<Caller> }
 
 @derive(std.Json)
 pub struct Answer {

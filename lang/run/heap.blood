@@ -7,11 +7,7 @@ priv const BYTES_PER_STEP: u64 = 1024
 priv const ITEM_BYTES: u64 = 16
 priv const OBJECT_BYTES: u64 = 48
 
-priv struct Pool<T> {
-    items: Vec<T> = []
-    free: Vec<u64> = []
-    live: std.BitSet = std.BitSet.new()
-}
+priv struct Pool<T> { items: Vec<T> = [], free: Vec<u64> = [], live: std.BitSet = std.BitSet.new() }
 
 priv fn Pool.add<T>(mut p: Pool<T>, move item: T) -> Ref {
     if p.free.try_pop() is .Some(index) {
@@ -225,10 +221,7 @@ priv fn Heap.same(h: Heap, a: Value, b: Value) -> bool {
     }
 }
 
-pub struct Roots {
-    pub values: Vec<Value> = []
-    pub cells: Vec<Ref> = []
-}
+pub struct Roots { pub values: Vec<Value> = [], pub cells: Vec<Ref> = [] }
 
 pub fn Heap.wants_collection(h: Heap) -> bool { h.used >= h.collect_at }
 

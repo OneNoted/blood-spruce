@@ -41,7 +41,7 @@ test "work on large values costs steps in proportion" {
 test "a crash leaves the machine at the failing instruction" {
     let program = compile("fn f(n){1/n} fn g(){f(0)} print 42; g()")?
     let vm = Machine.new(program)
-    assert (try vm.run(program)) is .Err(Crash { at: 8, fault: .DivisionByZero, .. })
+    assert (try vm.run(program)) is .Err(Crash { at: 9, fault: .DivisionByZero, .. })
     assert vm.output == "42\n" && vm.depth() == 2
     assert [site.name.clone() for site in vm.trace(program)] == ["f", "g"]
 }

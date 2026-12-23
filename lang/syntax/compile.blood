@@ -11,17 +11,10 @@ pub enum Target { Binding(u64), Builtin(Builtin) }
 pub enum Access { Declare, Read, Write }
 
 @derive(Copy)
-pub struct Mention {
-    pub at: u64
-    pub target: Target
-    pub access: Access
-}
+pub struct Mention { pub at: u64, pub target: Target, pub access: Access }
 
 @derive(Copy)
-pub struct OpenCall {
-    pub callee: u64
-    pub argument: u64 = 0
-}
+pub struct OpenCall { pub callee: u64, pub argument: u64 = 0 }
 
 @derive(Copy)
 priv struct Context {
@@ -489,12 +482,7 @@ priv fn Compiler.loop_body(mut c: Compiler, at: u64, depth: u64) fails { SyntaxE
     let _ = c.emit(.Continue, at)
 }
 
-pub struct Import {
-    pub module: str
-    pub alias: str
-    pub at: u64
-    pub alias_at: u64
-}
+pub struct Import { pub module: str, pub alias: str, pub at: u64, pub alias_at: u64 }
 
 pub fn Compiler.imports(mut c: Compiler) -> Vec<Import> fails { SyntaxError } {
     let imports: Vec<Import> = []

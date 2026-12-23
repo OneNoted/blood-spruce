@@ -3,24 +3,11 @@ namespace spruce
 @derive(Copy)
 pub enum Offer { Binding(Role), Builtin, Keyword }
 
-pub struct Candidate {
-    pub name: str
-    pub offer: Offer
-    pub detail: str
-}
+pub struct Candidate { pub name: str, pub offer: Offer, pub detail: str }
 
-pub struct Completion {
-    pub start: u64
-    pub end: u64
-    pub candidates: Vec<Candidate> = []
-}
+pub struct Completion { pub start: u64, pub end: u64, pub candidates: Vec<Candidate> = [] }
 
-pub struct CallHint {
-    pub name: str
-    pub forms: Vec<Vec<str>>
-    pub form: u64
-    pub parameter: u64
-}
+pub struct CallHint { pub name: str, pub forms: Vec<Vec<str>>, pub form: u64, pub parameter: u64 }
 
 priv struct Probe { compiler: Compiler, reached: bool }
 

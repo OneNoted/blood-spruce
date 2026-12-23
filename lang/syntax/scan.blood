@@ -12,11 +12,7 @@ pub enum Token.Kind {
 }
 
 @derive(Copy)
-pub struct Token {
-    pub kind: Token.Kind
-    pub at: u64
-    pub end: u64
-}
+pub struct Token { pub kind: Token.Kind, pub at: u64, pub end: u64 }
 
 priv struct Spelling { text: str, kind: Token.Kind }
 
@@ -69,10 +65,7 @@ pub fn Token.Kind.group(kind: Token.Kind) -> str {
     }
 }
 
-pub struct Scanned {
-    pub tokens: Vec<Token> = []
-    pub texts: Vec<str> = []
-}
+pub struct Scanned { pub tokens: Vec<Token> = [], pub texts: Vec<str> = [] }
 
 priv const TOKEN_LIMIT: u64 = 65_535
 

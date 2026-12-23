@@ -8,12 +8,7 @@ priv const OPEN_BYTES: u64 = 8_388_608
 @derive(Copy, Eq)
 priv enum Phase { Fresh, Running, Closing, Exited(u8) }
 
-pub struct Document {
-    pub uri: str
-    pub version: i64
-    pub source: spruce.Source
-    pub names: spruce.Names
-}
+pub struct Document { pub uri: str, pub version: i64, pub source: spruce.Source, pub names: spruce.Names }
 
 pub struct Desk {
     priv phase: Phase = .Fresh

@@ -22,11 +22,7 @@ pub struct StackFrame {
     priv end: u64
 }
 
-pub struct Variable {
-    pub name: str
-    pub value: Value
-    pub captured: bool
-}
+pub struct Variable { pub name: str, pub value: Value, pub captured: bool }
 
 pub fn Debugger.new(move program: Program, limit: u64 = STEP_LIMIT) -> Debugger {
     let vm = Machine.new(program, limit)
@@ -102,11 +98,7 @@ pub fn Debugger.at(d: Debugger) -> u64 {
 }
 
 @derive(Copy)
-pub struct Stop {
-    pub pc: u64
-    pub at: u64
-    pub place: Position
-}
+pub struct Stop { pub pc: u64, pub at: u64, pub place: Position }
 
 pub fn Debugger.stops(d: Debugger, source: Source) -> Vec<Stop> {
     let stops: Vec<Stop> = []

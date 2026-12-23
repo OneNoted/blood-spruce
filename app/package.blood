@@ -5,4 +5,5 @@ Package {
         Dep { name: "spruce" }
         Dep { name: "jsonrpc", source: .Blood }
     ]
+    test_deps: [Dep { name: "verify", source: .Blood }]
 }

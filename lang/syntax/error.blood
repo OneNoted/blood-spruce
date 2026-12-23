@@ -26,10 +26,7 @@ pub enum Mistake {
     Cursor
 }
 
-pub struct SyntaxError {
-    pub at: u64
-    pub mistake: Mistake
-}
+pub struct SyntaxError { pub at: u64, pub mistake: Mistake }
 
 pub fn SyntaxError.problem(e: SyntaxError) -> Problem {
     Problem { at: e.at, message: e.mistake.message() }

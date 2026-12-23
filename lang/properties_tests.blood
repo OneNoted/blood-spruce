@@ -1,0 +1,150 @@
+namespace spruce
+
+struct Sum { text: str, value: Option<i64> }
+
+fn arithmetic(mut t: std.Tape, depth: u64) -> Sum {
+    if depth == 0 || t.pick(5) == 0 {
+        let n = t.uint_span(0, 40).to_i64() - 20
+        return Sum { text: "$n", value: .Some(n) }
+    }
+    let a = arithmetic(mut t, depth - 1)
+    let b = arithmetic(mut t, depth - 1)
+    let kind = t.pick(5)
+    let text = "(${a.text} ${["+", "-", "*", "/", "%"][kind]} ${b.text})"
+    let .Some(x) = a.value else { return Sum { text, value: .None } }
+    let .Some(y) = b.value else { return Sum { text, value: .None } }
+    let value: Option<i64> = match kind {
+        0 => .Some(x + y),
+        1 => .Some(x - y),
+        2 => .Some(x * y),
+        _ if y == 0 => .None,
+        3 => .Some(x / y),
+        _ => .Some(x % y),
+    }
+    Sum { text, value }
+}
+
+test "properties: integer expressions agree with Blood's own arithmetic" {
+    verify.property(seed: 541, trials: 200) { mut t =>
+        let sum = arithmetic(mut t, 4)
+        match sum.value {
+            .Some(n) => (eval(sum.text) ?? "failed") == "$n",
+            .None => message(sum.text).contains("division by zero"),
+        }
+    }
+}
+
+test "properties: gcd by recursion agrees with a loop" {
+    verify.property(seed: 80, trials: 60) { mut t =>
+        let a = t.uint_span(1, 1_000_000)
+        let b = t.uint_span(1, 1_000_000)
+        let x = a
+        let y = b
+        while y != 0 {
+            let rest = x % y
+            x = y
+            y = rest
+        }
+        (eval("fn gcd(x,y) { if y == 0 { x } else { gcd(y, x % y) } } gcd($a,$b)") ?? "failed") == "$x"
+    }
+}
+
+fn scalars(mut t: std.Tape) -> Vec<str> {
+    [["é", "あ", "a", "🔔", "o", "\\", "\""][t.pick(7)].clone() for _ in 0..t.uint_span(1, 20)]
+}
+
+test "properties: text indexes, slices, splits and loops work on whole scalars" {
+    verify.property(seed: 401, trials: 200) { mut t =>
+        let parts = scalars(mut t)
+        let text = quote(std.text.join(parts, ""))
+        let count = parts.len().to_i64()
+        let index = t.uint_span(0, parts.len() * 2 - 1).to_i64() - count
+        let at = if index < 0 { index + count } else { index }
+        let from = t.uint_span(0, 40).to_i64() - 20
+        let to = t.uint_span(0, 40).to_i64() - 20
+        let low = std.num.clamp(if from < 0 { from + count } else { from }, 0, count).to_u64()
+        let high = std.num.clamp(if to < 0 { to + count } else { to }, 0, count).to_u64()
+        let slice = if low < high { std.text.join(parts.slice(low, high), "") } else { "" }
+        let backwards = parts.clone()
+        backwards.reverse()
+        let reversed = std.text.join(backwards, "")
+        (eval("$text[$index]") ?? "failed") == parts[at.to_u64()]
+            && (eval("$text[$from:$to]") ?? "failed") == slice
+            && (eval("join(split($text, \"a\"), \"a\") == $text") ?? "failed") == "true"
+            && (eval("var r = \"\"; for c in $text { r = c + r; } r") ?? "failed") == reversed
+    }
+}
+
+test "properties: ranges agree with counting" {
+    verify.property(seed: 720, trials: 200) { mut t =>
+        let start = t.uint_span(0, 60).to_i64() - 30
+        let stop = t.uint_span(0, 60).to_i64() - 30
+        let step = [-7i64, -3, -1, 1, 2, 4][t.pick(6)]
+        let expected: Vec<str> = []
+        let n = start
+        while (step > 0 && n < stop) || (step < 0 && n > stop) {
+            expected.push("$n")
+            n += step
+        }
+        (eval("range($start, $stop, $step)") ?? "failed") == "[${std.text.join(expected, ", ")}]"
+    }
+}
+
+fn document(mut t: std.Tape, depth: u64) -> str {
+    match t.pick(if depth == 0 { 4 } else { 6 }) {
+        0 => ["null", "true", "false"][t.pick(3)].clone(),
+        1 => "${t.draw<i64>()}",
+        2 | 3 => std.json.encode(t.utf8(12)),
+        4 => "[${std.text.join([document(mut t, depth - 1) for _ in 0..t.pick(5)], ",")}]",
+        _ => {
+            let fields = ["\"$i\":${document(mut t, depth - 1)}" for i in 0..t.pick(5)]
+            "{${std.text.join(fields, ",")}}"
+        },
+    }
+}
+
+test "properties: any JSON document without fractions survives a round trip" {
+    verify.property(seed: 570, trials: 200) { mut t =>
+        let text = document(mut t, 4)
+        let vm = Machine.new(Program.new())
+        let value = vm.heap.parse_json(text) ?? { return false }
+        (vm.heap.to_json(value) ?? "failed") == text
+    }
+}
+
+test "properties: dictionary edits agree with an ordered map and leave old versions alone" {
+    verify.property(seed: 160, trials: 80) { mut t =>
+        let expected: std.BTreeMap<str, i64> = std.BTreeMap.new()
+        let script = "var d = dict {}; var old = []; var sizes = [];"
+        let sizes: Vec<str> = []
+        for _ in 0..t.uint_span(1, 25) {
+            let key = ["", "B", "ab", "a", "⚓", "é", "表", "z"][t.pick(8)]
+            script.push(" old = append(old, d); sizes = append(sizes, len(d));")
+            sizes.push("${expected.len()}")
+            if t.pick(3) == 0 {
+                let _ = expected.remove(key)
+                script.push(" d = remove(d, \"$key\");")
+            } else {
+                let n = t.uint_span(0, 9).to_i64()
+                let _ = expected.insert(key.clone(), n)
+                script.push(" d = put(d, \"$key\", $n);")
+            }
+        }
+        let shown: Vec<str> = []
+        expected.for_each { key, n => shown.push("${quote(key)}: $n") }
+        let unchanged = "for i in range(len(old)) { if len(old[i]) != sizes[i] { d = nil; } }"
+        (eval("$script $unchanged d") ?? "failed") == "dict {${std.text.join(shown, ", ")}}"
+    }
+}
+
+test "properties: running in small budgets always ends the same way" {
+    verify.property(seed: 9, trials: 60) { mut t =>
+        let limit = t.uint_span(0, 200)
+        let program = compile("fn f(n) { if n == 0 { 0 } else { 1 + f(n - 1) } } f(9)") ?? { return false }
+        let vm = Machine.new(program, limit)
+        match (try vm.run(program)) {
+            .Ok(_) => vm.result() is .Integer(9) && vm.steps <= limit,
+            .Err(crash) => crash.fault is .StepLimit && vm.steps == limit,
+        }
+    }
+}

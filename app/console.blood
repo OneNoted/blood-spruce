@@ -55,11 +55,7 @@ priv fn number(text: str) -> u64 fails { Refusal } {
     std.num.parse_u64(text) ?? { fail Refusal { message: "expected a number, found '$text'" } }
 }
 
-pub struct Console {
-    pub sources: spruce.Sources
-    pub debugger: spruce.Debugger
-    pub frame: u64 = 0
-}
+pub struct Console { pub sources: spruce.Sources, pub debugger: spruce.Debugger, pub frame: u64 = 0 }
 
 pub fn Console.new(sources: spruce.Sources, move program: spruce.Program) -> Console {
     Console { sources: sources.clone(), debugger: spruce.Debugger.new(program) }

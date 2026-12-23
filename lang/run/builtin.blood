@@ -10,12 +10,7 @@ pub const BUILTINS: [Builtin; 17] = [
     .Type, .Values,
 ]
 
-pub struct Signature {
-    pub name: str
-    pub parameters: str
-    pub fewest: u64
-    pub most: u64
-}
+pub struct Signature { pub name: str, pub parameters: str, pub fewest: u64, pub most: u64 }
 
 priv fn takes(move name: str, count: u64, move parameters: str) -> Signature {
     Signature { name, parameters, fewest: count, most: count }

@@ -38,12 +38,7 @@ pub enum Op {
 }
 
 @derive(Copy)
-pub struct Instruction {
-    pub op: Op
-    pub at: u64
-    pub scope: Option<u64>
-    pub statement: Option<u64>
-}
+pub struct Instruction { pub op: Op, pub at: u64, pub scope: Option<u64>, pub statement: Option<u64> }
 
 @derive(Copy, Eq)
 pub enum Role { Let, Var, Function, Parameter, Iterator, Import, Alias }
@@ -59,10 +54,7 @@ pub struct Binding {
 }
 
 @derive(Copy)
-pub struct Capture {
-    pub binding: u64
-    pub from: Place
-}
+pub struct Capture { pub binding: u64, pub from: Place }
 
 pub struct Function {
     pub name: str

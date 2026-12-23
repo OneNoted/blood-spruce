@@ -69,18 +69,9 @@ pub fn parameters_of(functions: [Function], declaration: u64) -> Vec<str> {
     []
 }
 
-pub struct Edit {
-    pub start: u64
-    pub end: u64
-    pub text: str
-}
+pub struct Edit { pub start: u64, pub end: u64, pub text: str }
 
-pub enum RenameError {
-    Builtin
-    NotAName
-    TooLong
-    Captures(str)
-}
+pub enum RenameError { Builtin, NotAName, TooLong, Captures(str) }
 
 pub fn RenameError.message(e: RenameError) -> str {
     match e {

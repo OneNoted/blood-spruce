@@ -91,7 +91,7 @@ test "properties: renaming never changes what a program does" {
             let x = ["a", "b", "c"][t.pick(3)]
             let y = ["a", "b", "c"][t.pick(3)]
             lines.push(match t.pick(4) {
-                0 => "{ let $x = $y; print $x + $y; }",
+                0 => "{ let $x = $y; print $x + $y; };",
                 1 => "print fn($x) { $x * 10 + $y }($y);",
                 2 => "b = b + $x;",
                 _ => "for $x in [$y, 9] { print $x - $y; }",

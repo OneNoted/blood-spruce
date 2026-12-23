@@ -1,16 +1,9 @@
 namespace spruce
 
 @derive(Copy)
-pub struct ProfileRow {
-    pub function: u64
-    pub calls: u64 = 0
-    pub steps: u64 = 0
-}
+pub struct ProfileRow { pub function: u64, pub calls: u64 = 0, pub steps: u64 = 0 }
 
-pub struct Profile {
-    pub rows: Vec<ProfileRow>
-    pub depth: u64 = 0
-}
+pub struct Profile { pub rows: Vec<ProfileRow>, pub depth: u64 = 0 }
 
 pub fn Program.profile(p: Program, limit: u64) -> Profile fails { Crash } {
     let vm = Machine.new(p, limit)

@@ -2,16 +2,9 @@ namespace spruce
 
 pub const MODULE_LIMIT: u64 = 64
 
-pub struct Wanted {
-    pub name: str
-    pub at: u64
-}
+pub struct Wanted { pub name: str, pub at: u64 }
 
-pub struct Module {
-    pub name: str
-    pub imports: Vec<Import>
-    priv scanned: Scanned
-}
+pub struct Module { pub name: str, pub imports: Vec<Import>, priv scanned: Scanned }
 
 pub struct Project {
     pub sources: Sources = Sources {}

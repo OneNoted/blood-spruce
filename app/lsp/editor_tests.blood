@@ -94,12 +94,12 @@ test "definition, references and highlights follow captures and ignore an inner 
     let e = running()
     let _ = open_text(mut e, "var x=0; {let x=2; x}; x=x+1; x")
     assert ask_at(mut e, "definition", 23) == found(4, 5)
-    let reads: Vec<str> = [found(24, 25), found(26, 27), found(31, 32)]
+    let reads: Vec<str> = [found(23, 24), found(25, 26), found(30, 31)]
     assert ask_at(mut e, "references", 4) == "[${std.text.join(reads, ",")}]"
     assert ask_at(mut e, "references", 4, ",\"context\":{\"includeDeclaration\":true}") == "[${found(4, 5)},${std.text.join(reads, ",")}]"
     let marks: Vec<str> = [
-        "{\"range\":${span(4, 5)},\"kind\":3}", "{\"range\":${span(24, 25)},\"kind\":3}",
-        "{\"range\":${span(26, 27)},\"kind\":2}", "{\"range\":${span(31, 32)},\"kind\":2}",
+        "{\"range\":${span(4, 5)},\"kind\":3}", "{\"range\":${span(23, 24)},\"kind\":3}",
+        "{\"range\":${span(25, 26)},\"kind\":2}", "{\"range\":${span(30, 31)},\"kind\":2}",
     ]
     assert ask_at(mut e, "documentHighlight", 4) == "[${std.text.join(marks, ",")}]"
 }

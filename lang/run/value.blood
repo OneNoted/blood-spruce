@@ -16,37 +16,19 @@ pub enum Value {
 }
 
 @derive(Default)
-pub struct Text {
-    pub text: str
-    pub scalars: u64
-    shown: u64
-}
+pub struct Text { pub text: str, pub scalars: u64, shown: u64 }
 
 @derive(Default)
-pub struct List {
-    pub items: Vec<Value>
-    shown: u64
-    depth: u64
-}
+pub struct List { pub items: Vec<Value>, shown: u64, depth: u64 }
 
 @derive(Copy)
-pub struct Field {
-    pub key: Ref
-    pub value: Value
-}
+pub struct Field { pub key: Ref, pub value: Value }
 
 @derive(Default)
-pub struct Dict {
-    pub fields: Vec<Field>
-    shown: u64
-    depth: u64
-}
+pub struct Dict { pub fields: Vec<Field>, shown: u64, depth: u64 }
 
 @derive(Default)
-pub struct Closure {
-    pub function: u64
-    pub captured: Vec<Ref>
-}
+pub struct Closure { pub function: u64, pub captured: Vec<Ref> }
 
 pub fn Value.integer(v: Value) -> i64 fails { Fault } {
     let .Integer(n) = v else { fail .Expected("an integer") }

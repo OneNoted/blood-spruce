@@ -76,10 +76,7 @@ pub struct SourceBreakpoint {
 }
 
 @derive(std.Json)
-pub struct BreakpointsArguments {
-    pub source: SourceDescription
-    pub breakpoints: Vec<SourceBreakpoint> = []
-}
+pub struct BreakpointsArguments { pub source: SourceDescription, pub breakpoints: Vec<SourceBreakpoint> = [] }
 
 @derive(std.Json)
 pub struct Breakpoint {
@@ -99,10 +96,7 @@ pub struct LocationsArguments {
 }
 
 @derive(Copy, std.Json)
-pub struct BreakpointLocation {
-    pub line: u64
-    pub column: u64
-}
+pub struct BreakpointLocation { pub line: u64, pub column: u64 }
 
 @derive(Copy, std.Json)
 pub struct ThreadArguments { @std.Json(rename: "threadId") pub thread: u64 }
@@ -176,16 +170,10 @@ pub struct StoppedBody {
 }
 
 @derive(std.Json)
-pub struct OutputBody {
-    pub category: str = "stdout"
-    pub output: str
-}
+pub struct OutputBody { pub category: str = "stdout", pub output: str }
 
 @derive(std.Json)
-pub struct ExceptionDetails {
-    @std.Json(rename_all: "camelCase") pub message: str
-    pub stack_trace: str
-}
+pub struct ExceptionDetails { @std.Json(rename_all: "camelCase") pub message: str, pub stack_trace: str }
 
 @derive(std.Json)
 pub struct ExceptionBody {
