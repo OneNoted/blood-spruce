@@ -157,8 +157,8 @@ function draw() {
   slider.value = moment
   at('place').textContent = describePlace()
   slider.setAttribute('aria-valuetext', describePlace())
-  at('back').disabled = at('first').disabled = moment === 0
-  at('forward').disabled = at('last').disabled = moment === last()
+  for (const id of ['back', 'first']) at(id).ariaDisabled = moment === 0
+  for (const id of ['forward', 'last']) at(id).ariaDisabled = moment === last()
   drawChart()
   drawCalls()
   drawPrinted()
@@ -181,7 +181,9 @@ function goToChange(variable, key) {
   const line = lines[index - 1]
   const verb = value(index - 1) === undefined ? 'set' : 'changed'
   go(index, { text: `line ${line + 1} ${verb} ${variable.name}`, line })
-  document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true })
+  const name = document.querySelector(`[data-key="${CSS.escape(key)}"]`)
+  name?.focus({ preventScroll: true })
+  name?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
 }
 
 function run() {
