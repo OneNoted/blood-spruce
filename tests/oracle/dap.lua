@@ -6,8 +6,8 @@ vim.cmd.edit(vim.fn.fnameescape(program))
 vim.bo.filetype = "spruce"
 dap.adapters.spruce = {
   type = "executable",
-  command = "transfusion",
-  args = { "run", "--", "dap" },
+  command = "build/spruce",
+  args = { "dap" },
 }
 local stops, output = {}, {}
 dap.listeners.after.event_stopped.spruce = function(_, event)

@@ -9,7 +9,7 @@ write({ "let base=7;", "fn price(x){base+x}", '"🐟"; price(missing)' })
 local exited
 local id = assert(vim.lsp.start({
   name = "spruce",
-  cmd = { "transfusion", "run", "--", "lsp" },
+  cmd = { "build/spruce", "lsp" },
   root_dir = vim.fn.getcwd(),
   on_exit = function(code, signal)
     exited = { code, signal }
