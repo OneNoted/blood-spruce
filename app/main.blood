@@ -58,6 +58,7 @@ pub struct Debugging {
     @cli.Command(positional: true, value_name: "FILE", help: "A .spr script") file: str
     @cli.Command(positional: true, value_name: "COMMAND", help: "Debugger commands; without any, they are read from standard input")
     commands: Vec<str>
+    @cli.Command(value_name: "N", default: "100000000", help: "Stop after N instructions") steps: u64
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { respond(std.os.args()) }
@@ -88,7 +89,7 @@ priv fn perform(command: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fail
             say("ok\n")?
         },
         .Filter(filter) => say(filtered(filter)?)?,
-        .Debug(session) => return debug(open(session.file)?, session.commands)?,
+        .Debug(session) => return debug(open(session.file)?, session.commands, session.steps)?,
         .Profile(script) => say(profiled(open(script.file)?, script.steps)?)?,
         .Deps(script) => say(dependencies(open(script.file)?)?)?,
         .Disasm(snippet) => {

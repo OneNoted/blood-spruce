@@ -14,12 +14,14 @@ pub enum Order {
 }
 
 priv const HELP: str = """
-    break [FILE:]LINE[:COLUMN]  stop there; clear removes the stop again
+    break [FILE:]LINE[:COLUMN]  stop there
+    clear [FILE:]LINE[:COLUMN]  remove that stop
     continue                    run to the next breakpoint, error or the end
     step, next, out             enter a call, step over it, leave the function
     back, reverse               go back one statement, or to the previous breakpoint
     stack, frame N, locals      show the calls, choose one, show its variables
     watch CODE                  evaluate an expression in the chosen frame
+    quit                        leave the debugger
 
     """
 
@@ -57,8 +59,8 @@ priv fn number(text: str) -> u64 fails { Refusal } {
 
 pub struct Console { pub sources: spruce.Sources, pub debugger: spruce.Debugger, pub frame: u64 = 0 }
 
-pub fn Console.new(sources: spruce.Sources, move program: spruce.Program) -> Console {
-    Console { sources: sources.clone(), debugger: spruce.Debugger.new(program) }
+pub fn Console.new(sources: spruce.Sources, move program: spruce.Program, steps: u64 = spruce.STEP_LIMIT) -> Console {
+    Console { sources: sources.clone(), debugger: spruce.Debugger.new(program, steps) }
 }
 
 pub fn Console.obey(mut c: Console, order: Order) -> str fails { Refusal } {
@@ -152,8 +154,8 @@ pub fn Console.place(c: Console) -> str {
     out
 }
 
-pub fn debug(project: spruce.Project, commands: [str]) -> u8 needs { std.sys.Stdio } fails { Failure, std.sys.IoError } {
-    let console = Console.new(project.sources, compile(project)?)
+pub fn debug(project: spruce.Project, commands: [str], steps: u64) -> u8 needs { std.sys.Stdio } fails { Failure, std.sys.IoError } {
+    let console = Console.new(project.sources, compile(project)?, steps)
     say(console.place())?
     for i in 0..commands.len() {
         say(try { console.obey(Order.parse(commands[i])?)? } catch {

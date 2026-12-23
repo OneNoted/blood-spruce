@@ -1,6 +1,6 @@
 namespace spruce
 
-priv const WATCH_STEPS: u64 = 10_000
+priv const WATCH_STEPS: u64 = 1_000_000
 
 @derive(Copy, Eq)
 pub enum Motion { Into, Over, Out, Continue }

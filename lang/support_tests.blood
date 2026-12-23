@@ -12,7 +12,7 @@ pub fn compile(source: str) -> Program fails { Problem } {
 
 pub fn interpret(source: str) -> Machine fails { Problem } {
     let program = compile(source)?
-    let vm = Machine.new(program)
+    let vm = Machine.new(program, 1_000_000)
     try { vm.run(program)? } catch { crash => fail crash.problem() }
     vm
 }

@@ -1,6 +1,6 @@
 namespace spruce
 
-pub const STEP_LIMIT: u64 = 1_000_000
+pub const STEP_LIMIT: u64 = 100_000_000
 priv const CALL_LIMIT: u64 = 256
 
 @derive(Copy)
