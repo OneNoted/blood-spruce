@@ -71,7 +71,7 @@ pub fn respond(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
     }
     try { perform(command)? } catch {
         Failure { message } => {
-            std.sys.Stdio.eprintln(message.trim_end())
+            std.sys.Stdio.eprintln(message)
             1
         },
         std.sys.IoError { kind, .. } => {

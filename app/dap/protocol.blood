@@ -61,6 +61,12 @@ pub struct SourceDescription {
 }
 
 @derive(std.Json)
+pub struct SourcesBody { pub sources: Vec<SourceDescription> }
+
+@derive(std.Json)
+pub struct SourceBody { pub content: str, @std.Json(rename: "mimeType") pub mime_type: str = "text/plain" }
+
+@derive(std.Json)
 pub struct SourceArguments {
     @std.Json(rename_all: "camelCase") pub source: SourceDescription = SourceDescription {}
     pub source_reference: u64 = 0
@@ -82,9 +88,12 @@ pub struct BreakpointsArguments { pub source: SourceDescription, pub breakpoints
 pub struct Breakpoint {
     pub verified: bool
     @std.Json(omit_empty: true) pub message: str = ""
-    pub line: Option<u64> = .None
-    pub column: Option<u64> = .None
+    @std.Json(omit_empty: true) pub line: Option<u64> = .None
+    @std.Json(omit_empty: true) pub column: Option<u64> = .None
 }
+
+@derive(std.Json)
+pub struct BreakpointsBody { pub breakpoints: Vec<Breakpoint> }
 
 @derive(std.Json)
 pub struct LocationsArguments {
@@ -97,6 +106,18 @@ pub struct LocationsArguments {
 
 @derive(Copy, std.Json)
 pub struct BreakpointLocation { pub line: u64, pub column: u64 }
+
+@derive(std.Json)
+pub struct LocationsBody { pub breakpoints: Vec<BreakpointLocation> }
+
+@derive(std.Json)
+pub struct Thread { pub id: u64 = 1, pub name: str = "Spruce" }
+
+@derive(std.Json)
+pub struct ThreadsBody { pub threads: Vec<Thread> = [Thread {}] }
+
+@derive(Copy, std.Json)
+pub struct ContinuedBody { @std.Json(rename: "allThreadsContinued") pub all: bool = true }
 
 @derive(Copy, std.Json)
 pub struct ThreadArguments { @std.Json(rename: "threadId") pub thread: u64 }
@@ -117,6 +138,12 @@ pub struct FrameDescription {
     pub column: u64
 }
 
+@derive(std.Json)
+pub struct StackBody {
+    @std.Json(rename_all: "camelCase") pub stack_frames: Vec<FrameDescription>
+    pub total_frames: u64
+}
+
 @derive(Copy, std.Json)
 pub struct ScopesArguments { @std.Json(rename: "frameId") pub frame: u64 }
 
@@ -127,6 +154,9 @@ pub struct ScopeDescription {
     pub named_variables: u64
     pub expensive: bool = false
 }
+
+@derive(std.Json)
+pub struct ScopesBody { pub scopes: Vec<ScopeDescription> }
 
 @derive(std.Json)
 pub struct VariablesArguments {
@@ -145,6 +175,9 @@ pub struct VariableDescription {
     pub named_variables: u64 = 0
     pub indexed_variables: u64 = 0
 }
+
+@derive(std.Json)
+pub struct VariablesBody { pub variables: Vec<VariableDescription> }
 
 @derive(std.Json)
 pub struct EvaluateArguments {
@@ -171,6 +204,9 @@ pub struct StoppedBody {
 
 @derive(std.Json)
 pub struct OutputBody { pub category: str = "stdout", pub output: str }
+
+@derive(Copy, std.Json)
+pub struct ExitedBody { @std.Json(rename: "exitCode") pub exit_code: u64 = 0 }
 
 @derive(std.Json)
 pub struct ExceptionDetails { @std.Json(rename_all: "camelCase") pub message: str, pub stack_trace: str }

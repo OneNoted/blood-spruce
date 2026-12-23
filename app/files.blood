@@ -3,7 +3,7 @@ namespace spruce.app
 pub struct Failure { pub message: str }
 
 pub fn refuse(project: spruce.Project, problem: spruce.Problem) -> Failure {
-    Failure { message: project.sources.report(problem) }
+    Failure { message: project.sources.report(problem).trim_end() }
 }
 
 pub fn compile(project: spruce.Project) -> spruce.Program fails { Failure } {

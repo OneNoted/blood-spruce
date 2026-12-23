@@ -10,7 +10,7 @@ priv fn window(start: u64, count: u64, size: u64) -> (u64, u64) {
 }
 
 pub fn Adapter.stack_trace(a: Adapter, wanted: StackArguments) -> str fails { Refusal } {
-    if wanted.thread_id != 1 { fail Refusal { message: "unknown thread" } }
+    check_thread(wanted.thread_id)?
     let stack = a.console.debugger.stack()
     let (first, last) = window(wanted.start_frame, wanted.levels, stack.len())
     let frames: Vec<FrameDescription> = []
@@ -20,7 +20,7 @@ pub fn Adapter.stack_trace(a: Adapter, wanted: StackArguments) -> str fails { Re
         let name = stack[i].name.clone()
         frames.push(FrameDescription { id: a.first_handle + i, name, source: describe_source(file, 0), line, column })
     }
-    "{\"stackFrames\":${std.json.encode(frames)},\"totalFrames\":${stack.len()}}"
+    std.json.encode(StackBody { stack_frames: frames, total_frames: stack.len() })
 }
 
 priv fn Adapter.handle(a: Adapter, id: u64) -> Handle fails { Refusal } {
@@ -52,17 +52,17 @@ pub fn Adapter.scopes(mut a: Adapter, id: u64) -> str fails { Refusal } {
         let variables_reference = a.keep(.Captures(frame))?
         scopes.push(ScopeDescription { name: "Captures", variables_reference, named_variables: captured })
     }
-    "{\"scopes\":${std.json.encode(scopes)}}"
+    std.json.encode(ScopesBody { scopes })
 }
 
 pub fn Adapter.variables(mut a: Adapter, wanted: VariablesArguments) -> str fails { Refusal } {
-    let found = match a.handle(wanted.variables_reference)? {
+    let variables = match a.handle(wanted.variables_reference)? {
         .Frame(_) => fail Refusal { message: "invalid or expired reference" },
         .Locals(frame) => a.names(frame, false, wanted)?,
         .Captures(frame) => a.names(frame, true, wanted)?,
         .Items { value, start, count } => a.items(value, start, count, wanted)?,
     }
-    "{\"variables\":${std.json.encode(found)}}"
+    std.json.encode(VariablesBody { variables })
 }
 
 priv fn Adapter.names(mut a: Adapter, frame: u64, captured: bool, wanted: VariablesArguments) -> Vec<VariableDescription> fails { Refusal } {

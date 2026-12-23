@@ -50,7 +50,10 @@ pub fn Adapter.receive(mut a: Adapter, packet: str) -> Vec<str> needs { std.sys.
 }
 
 priv fn read_arguments<T: std.Json>(arguments: str) -> T fails { Refusal } {
-    try { std.json.decode<T>(arguments)? } catch { bad => fail Refusal { message: "invalid arguments: ${bad.format()}" } }
+    try { std.json.decode<T>(arguments)? } catch {
+        std.json.Bad { field: .Some(name), .. } => fail Refusal { message: "the argument '$name' is missing or wrong" },
+        _ => fail Refusal { message: "the arguments are not an object with what this request needs" },
+    }
 }
 
 priv fn Adapter.perform(mut a: Adapter, command: str, arguments: str) -> str needs { std.sys.Fs } fails { Refusal } {
@@ -67,18 +70,17 @@ priv fn Adapter.perform(mut a: Adapter, command: str, arguments: str) -> str nee
     }
     if !(a.stage is .Configuring | .Stopped) { fail Refusal { message: "launch a program first" } }
     match command {
-        "threads" => "{\"threads\":[{\"id\":1,\"name\":\"Spruce\"}]}",
+        "threads" => std.json.encode(ThreadsBody {}),
         "setExceptionBreakpoints" => "{}",
         "loadedSources" => {
             let files: view Vec<spruce.Source> = a.console.sources.files
             let sources = [describe_source(files[i], i + 1) for i in 0..files.len()]
-            "{\"sources\":${std.json.encode(sources)}}"
+            std.json.encode(SourcesBody { sources })
         },
         "source" => {
             let wanted = read_arguments<SourceArguments>(arguments)?
             let reference = std.num.max(wanted.source_reference, wanted.source.source_reference)
-            let text = std.json.encode(a.file(wanted.source.path, reference)?.text)
-            "{\"content\":$text,\"mimeType\":\"text/plain\"}"
+            std.json.encode(SourceBody { content: a.file(wanted.source.path, reference)?.text.clone() })
         },
         "setBreakpoints" => a.set_breakpoints(read_arguments(arguments)?)?,
         "breakpointLocations" => a.locations(read_arguments(arguments)?)?,
@@ -144,7 +146,7 @@ priv fn Adapter.set_breakpoints(mut a: Adapter, wanted: BreakpointsArguments) ->
             placed.push(Breakpoint { verified: false, message: NOWHERE })
         }
     }
-    "{\"breakpoints\":${std.json.encode(placed)}}"
+    std.json.encode(BreakpointsBody { breakpoints: placed })
 }
 
 priv fn Adapter.position(a: Adapter, line: u64, column: Option<u64>) -> Option<spruce.Position> {
@@ -167,7 +169,7 @@ priv fn Adapter.locations(a: Adapter, wanted: LocationsArguments) -> str fails {
         let here = (location.line, location.column)
         if here >= start && here < end { found.push(location) }
     }
-    "{\"breakpoints\":${std.json.encode(found)}}"
+    std.json.encode(LocationsBody { breakpoints: found })
 }
 
 priv fn Adapter.start(mut a: Adapter) -> str fails { Refusal } {
@@ -192,7 +194,7 @@ priv fn Adapter.stop(mut a: Adapter, printed_before: u64) {
         .Breakpoint => "breakpoint",
         .Fault(_) => "exception",
         .Exit => {
-            a.events.push(Event { event: "exited", body: "{\"exitCode\":0}" })
+            a.events.push(Event { event: "exited", body: std.json.encode(ExitedBody {}) })
             a.events.push(Event { event: "terminated" })
             a.stage = .Finished
             return
@@ -209,34 +211,41 @@ priv fn Adapter.stop(mut a: Adapter, printed_before: u64) {
 priv fn Adapter.while_stopped(mut a: Adapter, command: str, arguments: str) -> str fails { Refusal } {
     if a.stage != .Stopped { fail Refusal { message: "the program is not stopped" } }
     match command {
-        "scopes" => return a.scopes(read_arguments<ScopesArguments>(arguments)?.frame)?,
-        "variables" => return a.variables(read_arguments(arguments)?)?,
-        "evaluate" => return a.evaluate(read_arguments(arguments)?)?,
-        "stackTrace" => return a.stack_trace(read_arguments(arguments)?)?,
-        _ => {},
-    }
-    let motion: Option<spruce.Motion> = match command {
-        "stepIn" => .Some(.Into),
-        "next" => .Some(.Over),
-        "stepOut" => .Some(.Out),
-        "continue" => .Some(.Continue),
-        "exceptionInfo" | "stepBack" | "reverseContinue" => .None,
+        "scopes" => a.scopes(read_arguments<ScopesArguments>(arguments)?.frame)?,
+        "variables" => a.variables(read_arguments(arguments)?)?,
+        "evaluate" => a.evaluate(read_arguments(arguments)?)?,
+        "stackTrace" => a.stack_trace(read_arguments(arguments)?)?,
+        "exceptionInfo" => a.exception(read_arguments(arguments)?)?,
+        "stepIn" => a.advance(.Into, read_arguments(arguments)?)?,
+        "next" => a.advance(.Over, read_arguments(arguments)?)?,
+        "stepOut" => a.advance(.Out, read_arguments(arguments)?)?,
+        "continue" => a.advance(.Continue, read_arguments(arguments)?)?,
+        "stepBack" => a.rewind(false, read_arguments(arguments)?)?,
+        "reverseContinue" => a.rewind(true, read_arguments(arguments)?)?,
         _ => fail Refusal { message: "unsupported request: $command" },
     }
-    if read_arguments<ThreadArguments>(arguments)?.thread != 1 { fail Refusal { message: "unknown thread" } }
-    if command == "exceptionInfo" { return a.exception()? }
-    let printed = a.console.debugger.vm.output.len()
-    if motion is .Some(motion) {
-        if a.console.debugger.ended() { fail Refusal { message: "step back or disconnect after a fault" } }
-        a.console.debugger.advance(motion)
-    } else if !a.console.debugger.rewind(command == "reverseContinue") {
-        fail Refusal { message: "no earlier statement" }
-    }
-    a.stop(printed)
-    if command == "continue" { "{\"allThreadsContinued\":true}" } else { "{}" }
 }
 
-priv fn Adapter.exception(a: Adapter) -> str fails { Refusal } {
+pub fn check_thread(id: u64) fails { Refusal } { if id != 1 { fail Refusal { message: "unknown thread" } } }
+
+priv fn Adapter.advance(mut a: Adapter, motion: spruce.Motion, wanted: ThreadArguments) -> str fails { Refusal } {
+    check_thread(wanted.thread)?
+    if a.console.debugger.ended() { fail Refusal { message: "step back or disconnect after a fault" } }
+    let printed = a.console.debugger.vm.output.len()
+    a.console.debugger.advance(motion)
+    a.stop(printed)
+    if motion == .Continue { std.json.encode(ContinuedBody {}) } else { "{}" }
+}
+
+priv fn Adapter.rewind(mut a: Adapter, to_breakpoint: bool, wanted: ThreadArguments) -> str fails { Refusal } {
+    check_thread(wanted.thread)?
+    if !a.console.debugger.rewind(to_breakpoint) { fail Refusal { message: "no earlier statement" } }
+    a.stop(a.console.debugger.vm.output.len())
+    "{}"
+}
+
+priv fn Adapter.exception(a: Adapter, wanted: ThreadArguments) -> str fails { Refusal } {
+    check_thread(wanted.thread)?
     let .Fault(crash) = a.console.debugger.halt else { fail Refusal { message: "no current exception" } }
     let message = crash.fault.message()
     let calls = [

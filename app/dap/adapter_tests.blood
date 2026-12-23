@@ -87,6 +87,9 @@ test "malformed and premature requests leave the adapter ready" {
         assert c.adapter.stage == .Fresh
         let _ = c.ask("initialize", "{\"adapterID\":\"spruce\"}")
         assert c.refuses("attach") && c.refuses("launch", "{\"program\":\"missing.spr\"}") && c.refuses("launch", "{}")
+        std.sys.write_text("broken.spr", "1 +")?
+        assert c.ask("launch", "{\"program\":\"broken.spr\"}")[0].contains("broken.spr:1:4: expected an expression\\n1 +\\n   ^\"")
+        assert c.ask("launch", "{\"program\":4}")[0].contains("the argument 'program' is missing or wrong")
         assert c.adapter.stage == .Ready
         std.sys.write_text("fine.spr", "1")?
         assert c.ask("launch", "{\"program\":\"fine.spr\"}").len() == 2 && c.refuses("launch", "{\"program\":\"fine.spr\"}")
@@ -126,6 +129,7 @@ test "breakpoints report where they landed and replace the earlier set" {
         let points = "[{\"line\":5,\"column\":3},{\"line\":11},{\"line\":14,\"condition\":\"true\"}]"
         let placed = c.ask("setBreakpoints", "{\"source\":{\"path\":\"ledger.spr\"},\"breakpoints\":$points}")
         assert placed[0].contains("{\"verified\":true,\"line\":5,\"column\":9}") && placed[0].count("\"verified\":false") == 2
+        assert placed[0].contains("{\"verified\":false,\"message\":\"$NOWHERE\"}") && !placed[0].contains("null")
         let _ = c.ask("configurationDone")
         assert c.go("continue")[1].contains("\"reason\":\"breakpoint\"")
         assert c.ask("setBreakpoints", "{\"source\":{\"sourceReference\":1}}")[0].contains("\"breakpoints\":[]")
