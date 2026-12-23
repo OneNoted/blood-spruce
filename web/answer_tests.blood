@@ -1,0 +1,41 @@
+namespace spruce.web
+
+test "a run answers with output, value, type and steps" {
+    assert answer("print \"🐟\"; [1, \"a\"]", .Some(1000)) == "{\"output\":\"🐟\\n\",\"value\":\"[1, \\\"a\\\"]\",\"type\":\"list\",\"steps\":5,\"diagnostics\":[]}"
+}
+
+test "a compile error has the range of the word it is about, in UTF-16 units" {
+    let answered = answer("\"🐟\"; frae", .Some(1000))
+    assert answered == "{\"output\":\"\",\"value\":null,\"type\":null,\"steps\":0,\"diagnostics\":[{\"message\":\"unknown name 'frae'\",\"range\":{\"start\":{\"line\":0,\"character\":6},\"end\":{\"line\":0,\"character\":10}},\"trace\":[]}]}"
+    assert answer("\"🐟\"; frae", .None) == answered
+}
+
+test "a crash keeps the output and says who called" {
+    let answered = run("print 1;\nfn half(n) { n / 0 }\nhalf(2)", 1000)
+    assert answered.output == "1\n" && answered.value is .None
+    let found = answered.diagnostics[0].clone()
+    assert found.message == "division by zero"
+    assert found.range == (spruce.Range { start: spruce.Position { line: 1, column: 15 }, end: spruce.Position { line: 1, column: 16 } })
+    assert found.trace.len() == 1 && found.trace[0].name == "half" && found.trace[0].start.line == 2
+}
+
+test "an endless loop stops at the limit it was given" {
+    let answered = run("while true {}", 500)
+    assert answered.steps == 500 && answered.diagnostics[0].message == "instruction limit reached"
+}
+
+test "checking never runs the script, and imports have nowhere to come from" {
+    assert check("1 / 0").diagnostics.is_empty()
+    assert check("import fare; fare(1)").diagnostics[0].message == "missing module fare.spr"
+    assert check("let x =").diagnostics[0].range.start == (spruce.Position { line: 0, column: 7 })
+}
+
+test "an answer is written only when the buffer holds all of it" {
+    let small: [u8; 8] = [7; 8]
+    assert c_text("1", mut small) == 71 && small[0] == 7
+    let large: [u8; 128] = [0; 128]
+    let length = c_text("1", mut large)
+    assert std.text.from_utf8_slice(large[..length.to_u64()])? == answer("1", .Some(100))
+}
+
+fn c_text(text: str, mut out: [u8]) -> u32 { write(answer(text, .Some(100)), mut out) }

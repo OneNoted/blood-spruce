@@ -19,3 +19,12 @@ run = "nvim --headless -u NONE -i NONE -n -l tests/oracle/lsp.lua"
 description = "Drive the debug adapter with nvim-dap, found through $NVIM_DAP"
 depends = ["build"]
 run = "nvim --headless -u NONE -i NONE -n -l tests/oracle/dap.lua"
+
+[tasks.wasm]
+description = "Build the library a browser can load"
+run = "mkdir -p build && blood build spruce.web --target wasm32-unknown-unknown --emit cdylib -o build/spruce.wasm"
+
+[tasks.node]
+description = "Call the WebAssembly library from Node"
+depends = ["wasm"]
+run = "node tests/oracle/wasm.mjs"

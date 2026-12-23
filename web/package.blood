@@ -1,0 +1,6 @@
+Package {
+    name: "spruce.web"
+    caps: []
+    deps: [Dep { name: "spruce" }]
+    ffi: Ffi { symbols: ["spruce_*"] }
+}

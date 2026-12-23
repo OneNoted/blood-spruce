@@ -1,0 +1,61 @@
+namespace spruce.web
+
+@derive(std.Json)
+pub struct Caller {
+    pub name: str
+    pub start: spruce.Position
+}
+
+@derive(std.Json)
+pub struct Diagnostic {
+    pub message: str
+    pub range: spruce.Range
+    pub trace: Vec<Caller>
+}
+
+@derive(std.Json)
+pub struct Answer {
+    pub output: str = ""
+    pub value: Option<str> = .None
+    pub type: Option<str> = .None
+    pub steps: u64 = 0
+    pub diagnostics: Vec<Diagnostic> = []
+}
+
+pub fn check(text: str) -> Answer {
+    let project = spruce.Project.new("<code>")
+    let _ = compile(mut project, text) catch { refused => return refused }
+    Answer {}
+}
+
+pub fn run(text: str, limit: u64) -> Answer {
+    let project = spruce.Project.new("<code>")
+    let program = compile(mut project, text) catch { refused => return refused }
+    let vm = spruce.Machine.new(program, limit)
+    try { vm.run(program)? } catch {
+        crash => return Answer {
+            output: vm.output.clone(), steps: vm.steps, diagnostics: [diagnose(project.sources, crash.problem())],
+        },
+    }
+    let result = vm.result()
+    let value = ""
+    vm.heap.show(result, mut value)
+    Answer { output: vm.output.clone(), value: .Some(value), type: .Some(result.type_name()), steps: vm.steps }
+}
+
+priv fn compile(mut project: spruce.Project, text: str) -> spruce.Program fails { Answer } {
+    try {
+        project.add("<code>", text.clone())?
+        project.compile()?
+    } catch {
+        e => fail Answer { diagnostics: [diagnose(project.sources, e.problem())] },
+    }
+}
+
+priv fn diagnose(sources: spruce.Sources, problem: spruce.Problem) -> Diagnostic {
+    let source: view spruce.Source = sources.files[0]
+    let end = std.num.max(spruce.word_end(source.text, problem.at), problem.at)
+    let past = if end == problem.at && end < source.text.len() { spruce.after_scalar(source.text, end) } else { end }
+    let trace = [Caller { name: site.name.clone(), start: source.position(site.at) } for site in problem.trace]
+    Diagnostic { message: problem.message.clone(), range: source.range(problem.at, past), trace }
+}
