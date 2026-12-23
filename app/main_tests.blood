@@ -103,6 +103,9 @@ test "debug obeys its arguments, or else standard input" {
     let typed = spruce_with(["debug", "a.spr"], files, "next\n\njump\nwatch n\nquit\nnext\n")?
     assert typed.status == 0 && typed.out.ends_with("  4 / n\n0\n")
     assert typed.error == "unknown debugger command 'jump', try help\n"
+    assert spruce_with(["debug", "a.spr"], files, "next\nwatch n")?.out.ends_with("  4 / n\n0\n")
+    let left = spruce_with(["debug", "a.spr", "quit", "continue"], files)?
+    assert left.status == 0 && left.out == "entry a.spr:1:1\n  let n = 0;\n"
 }
 
 test "a wrong command line exits with 2" {

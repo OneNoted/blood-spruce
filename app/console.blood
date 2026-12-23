@@ -11,6 +11,7 @@ pub enum Order {
     Locals
     Watch(str)
     Help
+    Quit
 }
 
 priv const HELP: str = """
@@ -49,6 +50,7 @@ pub fn Order.parse(line: str) -> Order fails { Refusal } {
         "stack" => .Stack,
         "locals" => .Locals,
         "help" => .Help,
+        "quit" => .Quit,
         _ => fail Refusal { message: "unknown debugger command '$word', try help" },
     }
 }
@@ -100,6 +102,7 @@ pub fn Console.obey(mut c: Console, order: Order) -> str fails { Refusal } {
             "${c.show(value)}\n"
         },
         .Help => HELP,
+        .Quit => "",
     }
 }
 
@@ -159,31 +162,41 @@ pub fn Console.place(c: Console) -> str {
 pub fn debug(project: spruce.Project, commands: [str], steps: u64) -> u8 needs { std.sys.Stdio } fails { Failure, std.sys.IoError } {
     let console = Console.new(project.sources, compile(project)?, steps)
     say(console.place())?
-    for i in 0..commands.len() {
-        say(try { console.obey(Order.parse(commands[i])?)? } catch {
-            Refusal { message } => fail Failure { message: "command ${i + 1}: $message" },
-        })?
-    }
     if commands.is_empty() { converse(mut console)? }
+    for i in 0..commands.len() {
+        let more = try { console.answer(commands[i])? } catch {
+            Refusal { message } => fail Failure { message: "command ${i + 1}: $message" },
+            broken => fail broken,
+        }
+        if !more { break }
+    }
     if console.debugger.halt is .Fault(_) { 1 } else { 0 }
 }
 
-priv fn converse(mut console: Console) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let input = std.bytes.Bytes.new()
-    let prompt = if std.sys.Stdio.is_tty(0) { "(spruce) " } else { "" }
-    say(prompt)?
-    while std.sys.Stdio.read_in(mut input)? > 0 {
-        while input.view_of().find_index({ c => c == '\n' }) is .Some(end) {
-            let line = std.text.from_utf8_lossy(input.view_range(0, end)).trim()
-            input.consume(end + 1)
-            if line == "quit" { return }
-            if !line.is_empty() {
-                try { say(console.obey(Order.parse(line)?)?)? } catch {
-                    Refusal { message } => std.sys.Stdio.eprintln(message),
-                    broken => fail broken,
-                }
-            }
-            say(prompt)?
+priv fn Console.answer(mut c: Console, line: str) -> bool needs { std.sys.Stdio } fails { Refusal, std.sys.IoError } {
+    let order = Order.parse(line)?
+    if order is .Quit { return false }
+    say(c.obey(order)?)?
+    true
+}
+
+priv fn converse(mut console: Console) needs { std.sys.Stdio } fails { Failure, std.sys.IoError } {
+    let input = std.io.StdinLineReader.new(std.io.Options { max_line_bytes: spruce.TEXT_LIMIT })
+    let typing = std.sys.Stdio.is_tty(0)
+    loop {
+        if typing { say("(spruce) ")? }
+        let bytes = try { input.next_line_bytes()? } catch {
+            std.io.TooLong { .. } => fail Failure { message: "a debugger command is longer than 1 MiB" },
+            broken => fail broken,
         }
+        let .Some(bytes) = bytes else { break }
+        let line = std.text.from_utf8_lossy(bytes)
+        if line.trim().is_empty() { continue }
+        let more = try { console.answer(line)? } catch {
+            Refusal { message } => { std.sys.Stdio.eprintln(message); true },
+            broken => fail broken,
+        }
+        if !more { return }
     }
+    if typing { say("\n")? }
 }
