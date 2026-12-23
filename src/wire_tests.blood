@@ -3,7 +3,7 @@ namespace spruce
 test "wire length counts UTF-8 bytes and survives every split including CRLF" {
     let packet = frame("\"é🐍\"")
     assert packet == "Content-Length: 8\r\n\r\n\"é🐍\""
-    let bytes = packet
+    let bytes: [u8] = packet
     for i: u64 in 0..packet.len() {
         let wire = new_wire()
         assert feed(mut wire,bytes[0..i])?.len() == 0
