@@ -13,7 +13,7 @@ Spruce is a small scripting language with a time travel debugger: when a script 
 - **Filter JSON.** `spruce filter script.spr data.json` passes a document through a function and prints the result. See [The command line](docs/command-line.md#filter-json).
 - **Find the slow function.** `spruce profile` counts instructions, so two runs always give the same numbers.
 - **Use your editor.** `spruce lsp` completes, renames and explains mistakes, and `spruce dap` brings the debugger, step back included. See [Editors](docs/editors.md).
-- **Put it in a page or a program.** The same code is a WebAssembly file of 250 KB and a Blood package. See [Use Spruce from a program](docs/library.md).
+- **Put it in a page or a program.** The same code is a WebAssembly file of about 250 KB and a Blood package. See [Use Spruce from a program](docs/library.md).
 
 ## Install
 

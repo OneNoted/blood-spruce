@@ -60,8 +60,8 @@
       <a href="https://github.com/OneNoted/blood-spruce">Source</a>
     </nav>
   </div>
-  <h1>Run your program backwards</h1>
-  <p class="lede">Spruce is a small scripting language with a debugger that steps both ways. This shop crashes on its last order. Step back through the sales, or pick <b>stock</b> below to jump to where it changed.</p>
+  <h1>A language you can debug backwards</h1>
+  <p class="lede">Spruce is a small scripting language whose debugger steps both ways. This shop crashes on its last order. Step back through the sales, or pick <b>stock</b> below to see where it changed.</p>
 </header>
 
 <main>
@@ -104,7 +104,7 @@
   <div class="time">
     <input id="moment" type="range" min="0" max="1" value="1" aria-label="Moment" disabled>
   </div>
-  <p class="place" id="place"></p>
+  <p class="place"><span id="place"></span> <span class="hint">Each square is a statement that ran.</span></p>
   <div class="calls" id="calls">
     <noscript><p>The playground needs JavaScript. Everything below reads without it.</p></noscript>
   </div>
@@ -176,13 +176,13 @@
   </div>
   <div>
     <h2>Use it in your own page</h2>
-    <p>The playground is the real compiler and machine, built as a WebAssembly file of 250 KB with a small JavaScript module. It runs in your browser and sends your script nowhere.</p>
+    <p>The playground is the real compiler and machine, built as a WebAssembly file of about 250 KB with a small JavaScript module. It runs in your browser and sends your script nowhere.</p>
 <pre class="term" tabindex="0"><b>import { load } from './spruce.js'
 
 const spruce = await load(fetch('spruce.wasm'))
 spruce.run('6 * 7').value
 spruce.revisit(script, 12).frames</b></pre>
-    <p><a href="https://github.com/OneNoted/blood-spruce/blob/main/docs/library.md">The four calls and their answers</a></p>
+    <p><a href="https://github.com/OneNoted/blood-spruce/blob/main/docs/library.md">The five calls and their answers</a></p>
   </div>
 </section>
 
