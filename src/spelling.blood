@@ -15,7 +15,7 @@ fn near_name(left: str, right: str) -> bool {
 }
 
 fn spelling_choices(doc: Document) -> Vec<str> {
-    let error = doc.unbound ?? { return [] }
+    let error = doc.unbound.clone() ?? { return [] }
     let scope = try {
         probe_scope(doc.source,error.at)?
     } catch {
@@ -23,17 +23,17 @@ fn spelling_choices(doc: Document) -> Vec<str> {
     }
     let names: Vec<str> = []
     for i: u64 in 0..scope.locals.len() {
-        let local = scope.locals[i]
+        let local = scope.locals[i].clone()
         if error.writing && !local.writable { continue }
         if !near_name(error.name,local.name) { continue }
-        let token = Token { kind:.Word, text:local.name, at:error.at }
-        if lookup(scope.locals,token) == (Option.Some { value:i }) { names.push(local.name) }
+        let token = Token { kind:.Word, text:local.name.clone(), at:error.at }
+        if lookup(scope.locals,token) == (Option.Some { value:i }) { names.push(local.name.clone()) }
     }
     if !error.writing {
         for entry in BUILTINS {
             if !near_name(error.name,entry.name) { continue }
-            let token = Token { kind:.Word, text:entry.name, at:error.at }
-            if lookup(scope.locals,token) is .None { names.push(entry.name) }
+            let token = Token { kind:.Word, text:entry.name.clone(), at:error.at }
+            if lookup(scope.locals,token) is .None { names.push(entry.name.clone()) }
         }
     }
     names

@@ -9,7 +9,7 @@ fn boolean(value: Value, at: u64) -> bool fails { Problem } {
 }
 
 fn text_less(s: str, t: str) -> bool {
-    for i: u64 in 0..s.len().min(t.len()) {
+    for i: u64 in 0..std.num.min(s.len(),t.len()) {
         if s.byte(i) != t.byte(i) { return s.byte(i) < t.byte(i) }
     }
     s.len() < t.len()

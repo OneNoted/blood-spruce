@@ -11,14 +11,14 @@ fn rename_symbol(source: str, marks: [Occurrence], selected: u64, name: str) -> 
     if tokens.len() != 2 || !name_token(tokens[0]) || tokens[0].text != name {
         fail Problem { at, reason: "expected a single identifier" }
     }
-    if target.name == name { return Rename { source } }
+    if target.name == name { return Rename { source:source.clone() } }
     let edits: Vec<Edit> = []
     let output = ""
     let start: u64 = 0
     for i in references(marks, selected, true) {
         let mark = marks[i]
         let end = mark.at + mark.name.len()
-        let text = if mark.role == .Import { "${mark.name} as $name" } else { name }
+        let text = if mark.role == .Import { "${mark.name} as $name" } else { name.clone() }
         if output.len() + (mark.at - start) + text.len() > TEXT_LIMIT {
             fail Problem { at, reason: "rename would exceed 1 MiB" }
         }

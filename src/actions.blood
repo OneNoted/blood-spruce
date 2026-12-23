@@ -4,7 +4,8 @@ fn accepts_fix(params: std.json.Value) -> bool {
     let context = json_field(params,"context")
     let only = json_field(context,"only")
     if only is .List { items } {
-        for kind in items {
+        for i in 0..items.len() {
+            let kind = items.get(i)
             if kind is .Str { value:"quickfix" } { return true }
         }
         return false
@@ -14,7 +15,7 @@ fn accepts_fix(params: std.json.Value) -> bool {
 
 fn code_actions(doc: Document, id: str, params: std.json.Value) -> str {
     let none = rpc_result(id,"[]")
-    let error = doc.unbound ?? { return none }
+    let error = doc.unbound.clone() ?? { return none }
     if !accepts_fix(params) { return none }
     let range = json_field(params,"range")
     let invalid = rpc_error(id,-32602,"Invalid action range")
@@ -30,7 +31,7 @@ fn code_actions(doc: Document, id: str, params: std.json.Value) -> str {
     for name in changes {
         if actions.len() > 1 { actions.push(",") }
         let title = std.json.encode("Change '${error.name}' to '$name'")
-        let edit = workspace_edit(doc,[TextEdit { range:token, newText:name }])
+        let edit = workspace_edit(doc,[TextEdit { range:token.clone(), newText:name.clone() }])
         actions.push("{\"title\":$title,\"kind\":\"quickfix\",\"isPreferred\":$preferred,\"edit\":$edit}")
     }
     actions.push("]")

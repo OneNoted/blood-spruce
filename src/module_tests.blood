@@ -38,7 +38,7 @@ test "the dependency order visits a diamond only once and ignores unreachable fi
     let c = module_source("time", "7",200)?
     let d = module_source("east", "import time as clock;",300)?
     let e = module_source("unused", "import missing;",400)?
-    let order = module_order([a,b,c,d,e])?
+    let order = module_order([a.clone(),b.clone(),c.clone(),d.clone(),e.clone()])?
     assert order.len() == 4
     assert order[0] == 2 && order[1] == 3 && order[2] == 1 && order[3] == 0
 }
@@ -47,7 +47,7 @@ test "cycles identify the importing site and only the closed path" {
     let a = module_source("main", "import east;",0)?
     let b = module_source("east", "import tides;",100)?
     let c = module_source("tides", "import east as e;",200)?
-    if (try module_order([a,b,c])) is .Err { error } {
+    if (try module_order([a.clone(),b.clone(),c.clone()])) is .Err { error } {
         assert error.at == 207
         assert error.reason == "import cycle: east -> tides -> east"
     } else { assert false }
@@ -56,12 +56,12 @@ test "cycles identify the importing site and only the closed path" {
 
 test "missing and ambiguous dependencies fail before running any code" {
     let a = module_source("main", "import cargo;",0)?
-    if (try module_order([a])) is .Err { error } {
+    if (try module_order([a.clone()])) is .Err { error } {
         assert error.at == 7
         assert error.reason.contains("cargo.spr")
     } else { assert false }
     let b = module_source("cargo", "1",200)?
-    assert (try module_order([a,b,b])) is .Err
+    assert (try module_order([a,b.clone(),b])) is .Err
     assert (try module_order([])) is .Err
 }
 
@@ -70,7 +70,7 @@ test "aliases share a closure and private cells through a diamond" {
     let b = module_source("west", "import count; fn next() { count() } next",100)?
     let c = module_source("count", "print \"ready\"; var n=0; fn next() { n=n+1; n } next",200)?
     let d = module_source("east", "import count as next; next",300)?
-    let report = run_code(link_modules([a,b,c,d])?)?
+    let report = run_code(link_modules([a.clone(),b.clone(),c.clone(),d.clone()])?)?
     assert report.output == "ready\n"
     assert display(report.value) == "[1, 2, 3]"
 }
@@ -78,29 +78,29 @@ test "aliases share a closure and private cells through a diamond" {
 test "module imports can only reach the exported expression" {
     let lib = module_source("rates","let secret=25; dict {\"fare\":fn(n){n*secret}}",100)?
     let main = module_source("main","import rates as r; r[\"fare\"](7)",0)?
-    assert display(execute(link_modules([main,lib])?)?) == "175"
+    assert display(execute(link_modules([main.clone(),lib.clone()])?)?) == "175"
     for script in ["import rates; secret", "import rates; rates=3;", "import rates; let rates=4; rates"] {
         let entry = module_source("bad",script,0)?
-        assert (try link_modules([entry,lib])) is .Err
+        assert (try link_modules([entry.clone(),lib.clone()])) is .Err
     }
     let shadow = module_source("main","import rates; {let rates=7; rates}",0)?
-    assert display(execute(link_modules([shadow,lib])?)?) == "7"
+    assert display(execute(link_modules([shadow.clone(),lib.clone()])?)?) == "7"
 }
 
 test "import graph siblings have disjoint lexical scopes and no shared operand residue" {
     let a = module_source("app","import a; import b; [a,b]",0)?
     let b = module_source("a","let x=2; x",100)?
     let c = module_source("b","let x=3; x",200)?
-    assert display(execute(link_modules([a,b,c])?)?) == "[2, 3]"
+    assert display(execute(link_modules([a.clone(),b.clone(),c.clone()])?)?) == "[2, 3]"
     let broken = module_source("b","a + 3",200)?
-    assert (try link_modules([a,b,broken])) is .Err
+    assert (try link_modules([a.clone(),b.clone(),broken.clone()])) is .Err
 }
 
 test "a linked error traces through three original sources" {
     let a = "import route;\nroute(0)"
     let b = "import fare;\nfn trip(n) { fare(n) } trip"
     let c = "fn ticket(n) {\n  100 / n\n} ticket"
-    let files = [Source { path:"app.spr", text:a }, Source { path:"route.spr", text:b, start:100 }, Source { path:"fare.spr", text:c, start:200 }]
+    let files = [Source { path:"app.spr", text:a.clone() }, Source { path:"route.spr", text:b.clone(), start:100 }, Source { path:"fare.spr", text:c.clone(), start:200 }]
     let code = link_modules([module_source("app",a,0)?,module_source("route",b,100)?,module_source("fare",c,200)?])?
     if (try run_code(code)) is .Err { error } {
         let out = source_problem(files, error.at, error.reason, error.frames)
@@ -114,7 +114,7 @@ test "a linked error traces through three original sources" {
 test "profile sites distinguish same-named functions and offsets in separate files" {
     let s = "import a; import b; a()+b()"
     let t = "fn run() { 1 } run"
-    let files = [Source { path:"main.spr",text:s },Source { path:"a.spr",text:t,start:100 },Source { path:"b.spr",text:t,start:200 }]
+    let files = [Source { path:"main.spr",text:s.clone() },Source { path:"a.spr",text:t.clone(),start:100 },Source { path:"b.spr",text:t.clone(),start:200 }]
     let code = link_modules([module_source("main",s,0)?,module_source("a",t,100)?,module_source("b",t,200)?])?
     let out = source_profile(files, measure(code)?)
     assert out.contains("a.spr:1:4\trun")
@@ -132,7 +132,7 @@ test "entry paths keep imports in the sibling directory" {
 }
 
 test "the file loader schedules sibling modules once, including self references" {
-    let names = ["plan"]
+    let names: Vec<str> = ["plan"]
     let plan = module_source("plan", "import times; import times as t; import fares; import plan;",0)?
     schedule_imports(mut names, plan)?
     assert names.len() == 3 && names[1] == "times" && names[2] == "fares"
@@ -147,13 +147,13 @@ test "dependency reports include paths, initialization order and local aliases" 
     let c = module_source("time", "7",200)?
     let d = module_source("east", "import time as clock; print clock; clock",300)?
     let files = [Source {path:"main.spr",text:""},Source {path:"west.spr",text:"",start:100},Source {path:"time.spr",text:"",start:200},Source {path:"east.spr",text:"",start:300}]
-    let out = dependencies(files,[a,b,c,d])?
+    let out = dependencies(files,[a.clone(),b.clone(),c.clone(),d.clone()])?
     assert out == "1 time.spr\n2 east.spr <- time as clock\n3 west.spr <- time\n4 main.spr <- east as e, west\n"
 }
 
 test "an unreadable import points to the requesting site" {
     let s = "import route;\nimport fares as f;"
-    let files = [Source { path:"plan.spr", text:s }]
+    let files = [Source { path:"plan.spr", text:s.clone() }]
     let modules = [module_source("plan",s,0)?]
     assert request_site(files,modules,"fares") == "plan.spr:2:8: "
     assert request_site(files,modules,"other") == ""

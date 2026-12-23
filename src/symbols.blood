@@ -8,22 +8,22 @@ struct Occurrence { name: str, at: u64, role: Role, binding: u64, arity: u64 = 0
 fn define_local(mut c: Compiler, token: Token, role: Role) -> Local {
     let binding = c.marks.len()
     if c.indexing {
-        c.marks.push(Occurrence { name: token.text, at: token.at, role, binding })
+        c.marks.push(Occurrence { name: token.text.clone(), at: token.at, role, binding })
     }
-    Local { name: token.text, writable: role == .Variable, binding }
+    Local { name: token.text.clone(), writable: role == .Variable, binding }
 }
 
 fn reference(mut c: Compiler, token: Token, slot: u64, role: Role) {
     if !c.indexing { return }
     let binding = c.names[slot].binding
-    c.marks.push(Occurrence { name: token.text, at: token.at, role, binding })
+    c.marks.push(Occurrence { name: token.text.clone(), at: token.at, role, binding })
 }
 
 fn buffer_compiler(file: Module) -> Compiler {
-    let c = Compiler { tokens: file.tokens, here: file.body, indexing: true }
+    let c = Compiler { tokens: file.tokens.clone(), here: file.body, indexing: true }
     for link in file.links {
         let role: Role = if link.at == link.alias_at { .Import } else { .Alias }
-        let alias = Token { kind: .Word, text: link.alias, at: link.alias_at }
+        let alias = Token { kind: .Word, text: link.alias.clone(), at: link.alias_at }
         let local = define_local(mut c, alias, role)
         c.names.push(local)
     }
@@ -31,7 +31,7 @@ fn buffer_compiler(file: Module) -> Compiler {
 }
 
 fn index_names(source: str) -> Vec<Occurrence> fails { Problem } {
-    module_names(module_source("buffer",source,0)?)
+    module_names(module_source("buffer",source,0)?)?
 }
 
 fn module_names(file: Module) -> Vec<Occurrence> fails { Problem } {

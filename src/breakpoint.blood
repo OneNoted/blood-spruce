@@ -8,8 +8,8 @@ struct DebugFile {
     stops: Vec<StopPoint> = []
 }
 
-fn debug_file(listing: Listing, source: Source) -> DebugFile {
-    let file = DebugFile { source, map:text_map(source.text) }
+fn debug_file(listing: Listing, move source: Source) -> DebugFile {
+    let file = DebugFile { source:source.clone(), map:text_map(source.text) }
     for site in listing.sites {
         if site.call || site.at < source.start || site.at - source.start >= source.text.len() { continue }
         let pos = point(file.map,site.at-source.start)

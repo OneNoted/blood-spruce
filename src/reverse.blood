@@ -18,7 +18,7 @@ fn rewind(mut debug: Debugger, to_breakpoint: bool) fails { Problem } {
     if advance_to(debug.listing.code,mut restored,mut profile,target)? || !debug.vm.boundaries[restored.pc] {
         fail Problem { at:0, reason:"could not reconstruct statement" }
     }
-    restored.boundaries = debug.vm.boundaries
+    restored.boundaries = debug.vm.boundaries.clone()
     debug.vm = restored
-    debug.halt = if target == entry { .Entry } else if debug.breaks[restored.pc] { .Breakpoint } else { .Step }
+    debug.halt = if target == entry { .Entry } else if debug.breaks[debug.vm.pc] { .Breakpoint } else { .Step }
 }

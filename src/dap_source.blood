@@ -1,19 +1,22 @@
 namespace spruce
 
+@derive(std.Json)
 struct DapSource { name: str, path: str, sourceReference: u64 }
+@derive(std.Json)
 struct DapPosition { line: u64, column: u64 }
 
 fn describe_source(source: Source, reference: u64) -> DapSource {
-    let path = source.path
-    DapSource { path, name:path[directory_of(path).len()..path.len()],sourceReference:reference }
+    let path = source.path.clone()
+    let name = path[directory_of(path).len()..path.len()].clone()
+    DapSource { name,path,sourceReference:reference }
 }
 
 fn dap_file(files: [DebugFile], args: std.json.Value) -> DebugFile fails { InputError } {
     let selected = json_field(args,"source")
     let reference = json_int(args,"sourceReference") ?? (json_int(selected,"sourceReference") ?? 0)
-    if reference > 0 && reference.to_u64() <= files.len() { return files[reference.to_u64()-1] }
+    if reference > 0 && reference.to_u64() <= files.len() { return files[reference.to_u64()-1].clone() }
     let path = json_string(selected,"path") ?? ""
-    for file in files { if file.source.path == path { return file } }
+    for file in files { if file.source.path == path { return file.clone() } }
     fail InputError { why:"Unknown source" }
 }
 
@@ -61,7 +64,7 @@ fn dap_install(mut state: Console, adapter: Adapter, file: DebugFile, obj: std.j
 }
 
 fn dap_sources(mut adapter: Adapter, request: Request) -> Reply fails { InputError } {
-    let state = adapter.current ?? { fail InputError { why:"No program" } }
+    let state = adapter.current.clone() ?? { fail InputError { why:"No program" } }
     if request.command == "loadedSources" {
         let sources: Vec<DapSource> = []
         for i: u64 in 0..state.files.len() {
@@ -75,14 +78,14 @@ fn dap_sources(mut adapter: Adapter, request: Request) -> Reply fails { InputErr
         return Reply { body:"{\"content\":${std.json.encode(file.source.text)},\"mimeType\":\"text/plain\"}" }
     }
     if request.command == "breakpointLocations" { return dap_locations(adapter,file,args)? }
-    let points = args.get("breakpoints") ?? std.json.Value.List { items:[] }
+    let points = args.get("breakpoints") ?? std.json.Value.List { items:std.buf.new<std.json.Value>() }
     if points is .List { items } {
         if items.len() > 4096 { fail InputError { why:"Too many breakpoints" } }
         clear_breaks(mut state.debug,file)
         let body = "{\"breakpoints\":["
         for i: u64 in 0..items.len() {
             if i != 0 { body.push(",") }
-            body.push(dap_install(mut state,adapter,file,items[i]))
+            body.push(dap_install(mut state,adapter,file,items.get(i)))
         }
         body.push("]}")
         adapter.current = .Some { value:state }

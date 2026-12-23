@@ -1,17 +1,15 @@
 namespace spruce
 
-fn packet(mut a: Adapter, seq: u64, op: str, args: str) -> Vec<str> {
-    provide { std.sys.SystemFs } {
-        dap(mut a,"{\"seq\":$seq,\"type\":\"request\",\"command\":\"$op\",\"arguments\":$args}")
-    }
+fn packet(mut a: Adapter, seq: u64, op: str, args: str) -> Vec<str> needs { std.sys.Fs } {
+    dap(mut a,"{\"seq\":$seq,\"type\":\"request\",\"command\":\"$op\",\"arguments\":$args}")
 }
 
-fn handshake(mut a: Adapter) {
+fn handshake(mut a: Adapter) needs { std.sys.Fs } {
     let output = packet(mut a,1,"initialize","{\"adapterID\":\"spruce\"}")
     assert output.len() == 1 && output[0].contains("\"supportsConfigurationDoneRequest\":true")
 }
 
-fn ledger_adapter() -> Adapter {
+fn ledger_adapter() -> Adapter needs { std.sys.Fs } {
     let a = Adapter {}
     handshake(mut a)
     let reply = packet(mut a,2,"launch","{\"program\":\"examples/ledger.spr\",\"stopOnEntry\":true}")
@@ -20,6 +18,7 @@ fn ledger_adapter() -> Adapter {
 }
 
 test "adapter sequences count notifications and request ids stay independent" {
+    provide { std.sys.Host } {
     let a = ledger_adapter()
     let reply = packet(mut a,12,"threads","{}")
     assert reply.len() == 1 && reply[0].contains("\"request_seq\":12")
@@ -28,11 +27,13 @@ test "adapter sequences count notifications and request ids stay independent" {
     let bye = packet(mut a,15,"disconnect","{}")
     assert bye[0].contains("\"success\":true") && bye[1].contains("\"event\":\"terminated\"")
     assert a.phase == DebugPhase.Closed
+    }
 }
 
 test "malformed and unsupported packets do not consume the initialization state" {
+    provide { std.sys.Host } {
     let a = Adapter {}
-    provide { std.sys.SystemFs } {
+    provide { std.sys.Host } {
         for message in ["{","[]","{\"seq\":2,\"command\":\"initialize\"}"] {
             assert dap(mut a,message)[0].contains("\"success\":false")
         }
@@ -43,9 +44,11 @@ test "malformed and unsupported packets do not consume the initialization state"
     let ok = packet(mut a,3,"initialize","{\"adapterID\":\"spruce\",\"linesStartAt1\":false,\"columnsStartAt1\":false}")
     assert ok[0].contains("\"success\":true") && a.lines == 0 && a.columns == 0
     assert packet(mut a,4,"attach","{}")[0].contains("\"success\":false")
+    }
 }
 
 test "failed launch leaves the session ready to open a corrected path" {
+    provide { std.sys.Host } {
     let a = Adapter {}
     handshake(mut a)
     let err = packet(mut a,2,"launch","{\"program\":\"examples/missing.spr\"}")
@@ -55,9 +58,11 @@ test "failed launch leaves the session ready to open a corrected path" {
     assert fixed.len() == 2 && fixed[0].contains("\"success\":true")
     assert packet(mut a,4,"launch","{}")[0].contains("\"success\":false")
     assert a.phase == DebugPhase.Configuring
+    }
 }
 
 test "terminate stops execution but disconnect closes the transport" {
+    provide { std.sys.Host } {
     let a = ledger_adapter()
     let _ = packet(mut a,3,"configurationDone","{}")
     let ended = packet(mut a,4,"terminate","{}")
@@ -67,4 +72,5 @@ test "terminate stops execution but disconnect closes the transport" {
     let close = packet(mut a,6,"disconnect","{}")
     assert close.len() == 1 && close[0].contains("\"success\":true")
     assert a.phase == DebugPhase.Closed
+    }
 }

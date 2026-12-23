@@ -18,7 +18,7 @@ fn active_call(source: str, at: u64) -> Option<CallHint> {
     if !builtin && mark.role != .Function { return .None }
     let parameters: Vec<str> = []
     for i: u64 in 0..mark.arity {
-        parameters.push(c.marks[mark.binding + 1 + i].name)
+        parameters.push(c.marks[mark.binding + 1 + i].name.clone())
     }
-    .Some { value: CallHint { name:mark.name, parameter:call.parameter, parameters, builtin } }
+    .Some { value: CallHint { name:mark.name.clone(), parameter:call.parameter, parameters, builtin } }
 }

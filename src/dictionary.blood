@@ -30,7 +30,7 @@ fn dictionary_text(fields: [Field]) -> str {
     out
 }
 
-fn dictionary_value(fields: Vec<Field>, at: u64) -> Value fails { Problem } {
+fn dictionary_value(move fields: Vec<Field>, at: u64) -> Value fails { Problem } {
     let bytes: u64 = 7
     let depth: u64 = 1
     for i: u64 in 0..fields.len() {
@@ -41,7 +41,7 @@ fn dictionary_value(fields: Vec<Field>, at: u64) -> Value fails { Problem } {
         }
         let size = element_size(field.value)
         if size.depth >= 64 { fail Problem { at, reason: "dictionaries nested too deeply" } }
-        depth = depth.max(size.depth + 1)
+        depth = std.num.max(depth,size.depth + 1)
         bytes += quote(field.key).len() + 2 + size.bytes
         if bytes > TEXT_LIMIT { fail Problem { at, reason: "dictionary exceeds 1 MiB" } }
     }
@@ -55,20 +55,20 @@ fn collect_fields(mut stack: Vec<Value>, count: u64, at: u64) -> Value fails { P
     for i: u64 in 0..count {
         let pos = start + i*2
         let key = expect_text(stack[pos], at)?
-        fields.push(Field { key, value: stack[pos+1] })
+        fields.push(Field { key, value: stack[pos+1].clone() })
     }
-    while stack.len() > start { let _ = stack.pop() }
+    while stack.len() > start { let _ = try stack.pop() }
     sorted_dictionary(fields, at)?
 }
 
-fn sorted_dictionary(input: Vec<Field>, at: u64) -> Value fails { Problem } {
+fn sorted_dictionary(move input: Vec<Field>, at: u64) -> Value fails { Problem } {
     let fields = input
-    fields.sort_by_key(|field: Field| -> str { field.key })
+    fields.sort_by_key({ field => field.key.clone() })
     dictionary_value(fields, at)?
 }
 
 fn expect_dict(value: Value, at: u64) -> Vec<Field> fails { Problem } {
-    if value is .Dict { fields, .. } { return fields }
+    if value is .Dict { fields, .. } { return fields.clone() }
     fail Problem { at, reason: "expected a dictionary" }
 }
 
@@ -84,19 +84,19 @@ fn field_position(fields: [Field], key: str) -> u64 {
 
 fn field_value(fields: [Field], key: str) -> Option<Value> {
     let i = field_position(fields, key)
-    if i < fields.len() && fields[i].key == key { return .Some { value: fields[i].value } }
+    if i < fields.len() && fields[i].key == key { return .Some { value: fields[i].value.clone() } }
     .None
 }
 
-fn edit_field(original: Vec<Field>, key: str, replacement: Option<Value>, at: u64) -> Value fails { Problem } {
+fn edit_field(move original: Vec<Field>, key: str, move replacement: Option<Value>, at: u64) -> Value fails { Problem } {
     let fields = original
     let pos = field_position(fields, key)
     let present = pos < fields.len() && fields[pos].key == key
     if replacement is .Some { value } {
-        let field = Field { key, value }
-        if present { fields[pos] = field } else { fields.insert(pos, field) }
+        let field = Field { key: key.clone(), value: value.clone() }
+        if present { fields[pos] = field } else { let _ = try fields.insert(pos, field) }
     } else if present {
-        let _ = fields.remove(pos)
+        let _ = try fields.remove(pos)
     }
     dictionary_value(fields, at)?
 }
@@ -104,11 +104,11 @@ fn edit_field(original: Vec<Field>, key: str, replacement: Option<Value>, at: u6
 fn dictionary_view(name: str, fields: [Field], at: u64) -> Value fails { Problem } {
     let result: Vec<Value> = []
     for field in fields {
-        let key = Value.Text { s: field.key }
+        let key = Value.Text { s: field.key.clone() }
         let item = match name {
             "keys" => key,
-            "values" => field.value,
-            _ => list_value([key, field.value], at)?,
+            "values" => field.value.clone(),
+            _ => list_value([key, field.value.clone()], at)?,
         }
         result.push(item)
     }

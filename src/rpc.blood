@@ -6,8 +6,8 @@ enum Phase { Fresh, Running, Closing, Done, Aborted }
 struct Server {
     phase: Phase = .Fresh
     documents: Vec<Document> = []
-    doc_limit: u64 = MODULE_LIMIT
-    byte_limit: u64 = 8 * TEXT_LIMIT
+    doc_limit: u64 = 64
+    byte_limit: u64 = 8388608
 }
 
 fn rpc_error(id: str, code: i64, reason: str) -> str {
@@ -36,7 +36,7 @@ fn request_id(obj: std.json.Value) -> Option<str> {
         .Str(s) => Option.Some { value: std.json.encode(s) },
         .Number(n) => {
             if (try decimal(n.text,0)) is .Err { return .None }
-            .Some { value: n.text }
+            .Some { value: n.text.clone() }
         },
         _ => Option.None,
     }

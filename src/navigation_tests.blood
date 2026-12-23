@@ -1,7 +1,7 @@
 namespace spruce
 
 fn query_at(server: Server, method: str, column: u64, options: str) -> str {
-    let client = server
+    let client = server.clone()
     rpc(mut client,"{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"textDocument/$method\",\"params\":{\"textDocument\":{\"uri\":\"untitled:script\"},\"position\":{\"line\":0,\"character\":$column}$options}}")
 }
 

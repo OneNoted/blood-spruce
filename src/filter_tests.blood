@@ -17,6 +17,6 @@ test "filter output must be a single encodable result from a unary call" {
 
 test "a filter can be reused without retaining mutated captures between inputs" {
     let code = compile("var n=0; fn next(x) { n=n+1; [n,x] } next")?
-    assert transform(code,.Nil)? == "[1,null]\n"
-    assert transform(code,.Flag { on:true })? == "[1,true]\n"
+    assert transform(code.clone(),.Nil)? == "[1,null]\n"
+    assert transform(code.clone(),.Flag { on:true })? == "[1,true]\n"
 }

@@ -30,7 +30,7 @@ enum Op {
 
 struct Instruction { op: Op, at: u64 }
 
-fn constant(value: Value, at: u64) -> Instruction {
+fn constant(move value: Value, at: u64) -> Instruction {
     Instruction { op: .Constant { value }, at }
 }
 
@@ -89,19 +89,19 @@ struct Machine {
 fn run_profiled(code: [Instruction], budget: u64, mut profile: Profile) -> Report fails { Problem } {
     let vm = Machine {}
     if !advance_to(code,mut vm,mut profile,budget)? {
-        fail Problem { at:code[vm.pc].at, reason:"instruction limit reached", frames:vm.calls }
+        fail Problem { at:code[vm.pc].at, reason:"instruction limit reached", frames:vm.calls.clone() }
     }
-    Report { value:vm.stack[0], output:vm.output, steps:vm.steps }
+    Report { value:vm.stack[0].clone(), output:vm.output, steps:vm.steps }
 }
 
 fn advance_to(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: u64) -> bool fails { Problem } {
-    if vm.fault is .Some { value } { fail value }
+    if vm.fault is .Some { value } { fail value.clone() }
     try {
         dispatch(code,mut vm,mut profile,stop)?
     } catch {
         Problem { at, reason, .. } => {
-            let value = Problem { at, reason, frames:vm.calls }
-            vm.fault = .Some { value }
+            let value = Problem { at, reason, frames:vm.calls.clone() }
+            vm.fault = .Some { value:value.clone() }
             fail value
         },
     }
@@ -122,37 +122,37 @@ fn dispatch(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: u6
         vm.steps += 1
         if metered { profile.rows[profile.current].steps += 1 }
         match instruction.op {
-            .Constant { value } => vm.stack.push(value),
+            .Constant { value } => vm.stack.push(value.clone()),
             .Function { name, arity, end, plan } => {
                 if end <= vm.pc || end > code.len() || !(code[end - 1].op is .Return) {
                     fail Problem { at, reason: "invalid function boundary" }
                 }
                 let captured = close_over(plan, vm.base_slot, mut vm.locals, mut vm.cells, at)?
-                vm.stack.push(Value.Function { name, arity, entry: vm.pc, id: vm.steps, width: plan.width, captured })
+                vm.stack.push(Value.Function { name: name.clone(), arity, entry: vm.pc, id: vm.steps, width: plan.width, captured })
                 vm.pc = end
             },
             .Call { argc } => {
                 if argc >= vm.stack.len() { fail Problem { at, reason: "missing function operand" } }
                 let height = vm.stack.len() - argc - 1
-                let target = vm.stack[height]
+                let target = vm.stack[height].clone()
                 if target is .Function { name, arity, entry, width, captured, .. } {
                     if vm.inspecting { fail Problem { at, reason: "a watch cannot call program functions" } }
                     if vm.calls.len() == 256 { fail Problem { at, reason: "call limit reached" } }
                     check_arity(name, arity, argc, at)?
                     if entry >= code.len() { fail Problem { at, reason: "invalid function entry" } }
-                    vm.calls.push(CallFrame { outer:width, meter: profile.current, name, at, resume: vm.pc, height, base: vm.base_slot, loops: vm.loops.len() })
+                    vm.calls.push(CallFrame { outer:width, meter: profile.current, name: name.clone(), at, resume: vm.pc, height, base: vm.base_slot, loops: vm.loops.len() })
                     if metered { enter_call(mut profile, name, code[entry - 1].at, vm.calls.len()) }
                     vm.base_slot = vm.locals.len()
                     for i in 0..width { vm.locals.push(Slot.Direct { value: .Nil }) }
                     for capture in captured {
                         vm.locals[vm.base_slot + capture.slot] = .Shared { cell: capture.cell }
                     }
-                    for i in height..vm.stack.len() { vm.locals.push(Slot.Direct { value: vm.stack[i] }) }
-                    while vm.stack.len() > height { let _ = vm.stack.pop() }
+                    for i in height..vm.stack.len() { vm.locals.push(Slot.Direct { value: vm.stack[i].clone() }) }
+                    while vm.stack.len() > height { let _ = try vm.stack.pop() }
                     vm.pc = entry
                 } else if target is .Builtin { name } {
                     let result = invoke_builtin(name, vm.stack[height + 1..], at)?
-                    while vm.stack.len() > height { let _ = vm.stack.pop() }
+                    while vm.stack.len() > height { let _ = try vm.stack.pop() }
                     vm.stack.push(result)
                 } else {
                     fail Problem { at, reason: "expected a function" }
@@ -164,9 +164,9 @@ fn dispatch(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: u6
                 if vm.stack.len() < frame.height || vm.loops.len() < frame.loops || vm.locals.len() < vm.base_slot {
                     fail Problem { at, reason: "unbalanced return" }
                 }
-                while vm.stack.len() > frame.height { let _ = vm.stack.pop() }
-                while vm.loops.len() > frame.loops { let _ = vm.loops.pop() }
-                while vm.locals.len() > vm.base_slot { let _ = vm.locals.pop() }
+                while vm.stack.len() > frame.height { let _ = try vm.stack.pop() }
+                while vm.loops.len() > frame.loops { let _ = try vm.loops.pop() }
+                while vm.locals.len() > vm.base_slot { let _ = try vm.locals.pop() }
                 vm.stack.push(value)
                 profile.current = frame.meter
                 vm.base_slot = frame.base
@@ -186,8 +186,8 @@ fn dispatch(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: u6
                 if count > vm.stack.len() { fail Problem { at, reason: "missing list items" } }
                 let start = vm.stack.len() - count
                 let items: Vec<Value> = []
-                for i in start..vm.stack.len() { items.push(vm.stack[i]) }
-                while vm.stack.len() > start { let _ = vm.stack.pop() }
+                for i in start..vm.stack.len() { items.push(vm.stack[i].clone()) }
+                while vm.stack.len() > start { let _ = try vm.stack.pop() }
                 vm.stack.push(list_value(items, at)?)
             },
             .Print => print_line(mut vm.output, display(pop(mut vm.stack, at)?), at)?,
@@ -196,21 +196,21 @@ fn dispatch(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: u6
             .Release { base } => {
                 let base = vm.base_slot + base
                 if base > vm.locals.len() { fail Problem { at, reason: "invalid scope" } }
-                while vm.locals.len() > base { let _ = vm.locals.pop() }
+                while vm.locals.len() > base { let _ = try vm.locals.pop() }
             },
             .Load { slot } | .Store { slot } => {
                 let slot = vm.base_slot + slot
                 if slot >= vm.locals.len() { fail Problem { at, reason: "invalid local slot" } }
                 if instruction.op is .Store { .. } {
                     let value = pop(mut vm.stack, at)?
-                    match vm.locals[slot] {
+                    match vm.locals[slot].clone() {
                         .Direct { .. } => vm.locals[slot] = .Direct { value },
                         .Shared { cell } => vm.cells[cell] = value,
                     }
                 } else {
-                    let value = match vm.locals[slot] {
+                    let value = match vm.locals[slot].clone() {
                         .Direct { value } => value,
-                        .Shared { cell } => vm.cells[cell],
+                        .Shared { cell } => vm.cells[cell].clone(),
                     }
                     vm.stack.push(value)
                 }
@@ -233,8 +233,8 @@ fn dispatch(code: [Instruction], mut vm: Machine, mut profile: Profile, stop: u6
                 if frame.height > vm.stack.len() || frame.base > vm.locals.len() {
                     fail Problem { at, reason: "unbalanced loop" }
                 }
-                while vm.stack.len() > frame.height { let _ = vm.stack.pop() }
-                while vm.locals.len() > frame.base { let _ = vm.locals.pop() }
+                while vm.stack.len() > frame.height { let _ = try vm.stack.pop() }
+                while vm.locals.len() > frame.base { let _ = try vm.locals.pop() }
                 vm.pc = if again { advance(frame, mut vm.loops, mut vm.locals) } else { frame.end }
             },
             .Jump { target } | .SkipFalse { target } => {

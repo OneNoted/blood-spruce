@@ -1,6 +1,6 @@
 namespace spruce
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.Json)
 struct Point { line: u64, character: u64 }
 
 struct Line { start: u64, end: u64, first: u64, past: u64 }
@@ -58,7 +58,7 @@ fn point(doc: TextMap, at: u64) -> Point {
         let mid = (low + high) / 2
         if doc.wide[mid].after <= at { low = mid + 1 } else { high = mid }
     }
-    let offset = at.min(row.end)
+    let offset = std.num.min(at,row.end)
     if low == row.first { return Point { line, character: offset - row.start } }
     let mark = doc.wide[low - 1]
     Point { line, character: mark.column + offset - mark.after }
@@ -82,5 +82,5 @@ fn byte_offset(doc: TextMap, pos: Point) -> Option<u64> {
         start = mark.after
         remaining -= mark.column
     }
-    .Some { value: start + remaining.min(row.end - start) }
+    .Some { value: start + std.num.min(remaining,row.end - start) }
 }

@@ -3,12 +3,12 @@ namespace spruce
 fn directory_of(path: str) -> str {
     let end = path.len()
     while end > 0 && path.byte(end-1) != '/' { end -= 1 }
-    path[0..end]
+    path[0..end].clone()
 }
 
 fn entry_name(path: str) -> str {
     if !path.ends_with(".spr") { return "<entry>" }
-    path[directory_of(path).len()..path.len()-4]
+    path[directory_of(path).len()..path.len()-4].clone()
 }
 
 fn schedule_imports(mut names: Vec<str>, file: Module) fails { Problem } {
@@ -19,7 +19,7 @@ fn schedule_imports(mut names: Vec<str>, file: Module) fails { Problem } {
         if names.len() == MODULE_LIMIT {
             fail Problem { at: link.at, reason: "project exceeds $MODULE_LIMIT modules" }
         }
-        names.push(link.name)
+        names.push(link.name.clone())
     }
 }
 
@@ -32,14 +32,14 @@ struct Loaded {
 fn read_project(entry: str, debugging: bool) -> Loaded needs { std.sys.Fs } fails { InputError } {
     let files: Vec<Source> = []
     let modules: Vec<Module> = []
-    let names = [entry_name(entry)]
+    let names: Vec<str> = [entry_name(entry)]
     let dir = directory_of(entry)
-    let reading = entry
+    let reading = entry.clone()
     let size: u64 = 0
     try {
         while modules.len() < names.len() {
             let i = modules.len()
-            let name = names[i]
+            let name = names[i].clone()
             if i != 0 { reading = "$dir$name.spr" }
             if std.sys.Fs.stat(reading)?.len > TEXT_LIMIT - size {
                 fail InputError { why: "project source exceeds 1 MiB" }
@@ -49,7 +49,7 @@ fn read_project(entry: str, debugging: bool) -> Loaded needs { std.sys.Fs } fail
                 fail InputError { why: "project source exceeds 1 MiB" }
             }
             let start = size + i
-            files.push(Source { path: reading, text, start })
+            files.push(Source { path: reading.clone(), text: text.clone(), start })
             let file = module_source(name, text, start)?
             schedule_imports(mut names, file)?
             modules.push(file)
@@ -69,8 +69,8 @@ fn read_project(entry: str, debugging: bool) -> Loaded needs { std.sys.Fs } fail
 
 fn file_command(mode: str, entry: str, data: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { InputError } {
     let loaded = read_project(entry,false)?
-    let code = loaded.listing.code
-    let files = loaded.files
+    let code = loaded.listing.code.clone()
+    let files = loaded.files.clone()
     try {
         if mode == "deps" { return dependencies(files,loaded.modules)? }
         if mode == "check" { return "ok\n" }

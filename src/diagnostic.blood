@@ -10,7 +10,7 @@ struct Problem {
 }
 
 fn unknown_name(token: Token, writing: bool) -> Problem {
-    let value = Unbound { at:token.at, name:token.text, writing }
+    let value = Unbound { at:token.at, name:token.text.clone(), writing }
     Problem { at:token.at, reason:"unknown name '${token.text}'", unbound:.Some { value } }
 }
 
@@ -40,14 +40,14 @@ fn diagnostic(name: str, source: str, at: u64, reason: str) -> str {
 }
 
 fn report_problem(name: str, source: str, at: u64, reason: str, frames: [CallFrame]) -> str {
-    source_problem([Source { path: name, text: source }], at, reason, frames)
+    source_problem([Source { path: name.clone(), text: source.clone() }], at, reason, frames)
 }
 
 struct Source { path: str, text: str, start: u64 = 0 }
 
 fn source_at(files: [Source], at: u64) -> Source {
     for file in files {
-        if at >= file.start && at - file.start <= file.text.len() { return file }
+        if at >= file.start && at - file.start <= file.text.len() { return file.clone() }
     }
     Source { path: "<input>", text: "", start: at }
 }
@@ -65,7 +65,7 @@ fn source_problem(files: [Source], at: u64, reason: str, frames: [CallFrame]) ->
     let source = source_at(files, at)
     let out = diagnostic(source.path, source.text, at - source.start, reason)
     let remaining = frames.len()
-    for i in 0..frames.len().min(8) {
+    for i in 0..std.num.min(frames.len(),8) {
         remaining -= 1
         let caller = frames[remaining]
         out.push("\n  at ${caller.name} (${location(files, caller.at, true)})")

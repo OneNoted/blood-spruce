@@ -1,6 +1,6 @@
 namespace spruce
 
-fn array_stop(source: str) -> Adapter fails { Problem } {
+fn array_stop(source: str) -> Adapter needs { std.sys.Fs } fails { Problem } {
     let c = console_demo(source)?
     let a = Adapter { current:.Some { value:c },phase:.Configuring,stop_on_entry:true }
     let _ = packet(mut a,1,"configurationDone","{}")
@@ -14,6 +14,7 @@ fn result_reference(reply: [str]) -> i64 fails { std.json.Bad } {
 }
 
 test "adapter traverses a dictionary, pages a list and discards all the old handles" {
+    provide { std.sys.Host } {
     let a = array_stop("let v=dict {\"z\":7,\"a\":[12,34,56]};\nprint 1;\nv")?
     let root = packet(mut a,3,"evaluate","{\"expression\":\"v\"}")
     assert root[0].contains("\"namedVariables\":2")
@@ -33,9 +34,11 @@ test "adapter traverses a dictionary, pages a list and discards all the old hand
     let _ = motion_packet(mut a,6,"next")
     assert vars_packet(mut a,top)[0].contains("\"success\":false")
     assert vars_packet(mut a,list)[0].contains("\"success\":false")
+    }
 }
 
 test "unpaged large collections expand through bounded ranges with original indices" {
+    provide { std.sys.Host } {
     let a = array_stop("let numbers=range(2049);\nnumbers")?
     let frames = dap_items(motion_packet(mut a,3,"stackTrace"),"stackFrames")?
     let scopes = dap_items(scope_packet(mut a,json_int(frames[0],"id") ?? 0),"scopes")?
@@ -48,12 +51,15 @@ test "unpaged large collections expand through bounded ranges with original indi
     assert tail.len() > 0 && (json_string(tail[tail.len()-1],"value") ?? "") == "2048"
     let exact = packet(mut a,7,"variables","{\"variablesReference\":$reference,\"start\":2048,\"count\":2}")
     assert exact[0].contains("\"name\":\"[2048]\"")
+    }
 }
 
 test "debugger previews cut long scalar values without slicing a UTF-8 character" {
+    provide { std.sys.Host } {
     let s = ""
     for i: u64 in 0..250 { s.push("⛵") }
     let text = dap_preview(.Text { s })
     assert text.len() < 450 && text.contains("⛵") && text.contains("…")
     assert dap_preview(.Text { s:"a\nb" }) == "\"a\\nb\""
+    }
 }

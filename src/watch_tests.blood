@@ -3,7 +3,7 @@ namespace spruce
 test "watch a paused call using its own bindings and a different caller" {
     let source = "let data=dict {\"names\":[\"Tess\",\"Lin\"]}; fn size(data){\n len(data)\n} size(data[\"names\"])"
     let d = sample_debug(source)?
-    assert set_break(mut d,debug_file(d.listing,Source { path:"demo",text:source }),2,true)
+    assert set_break(mut d,debug_file(d.listing,Source { path:"demo",text:source.clone() }),2,true)
     assert proceed(mut d,.Go) == Halt.Breakpoint
     let at = d.vm.steps
     assert display(watch(d,0,"len(data) + len(data[0])")?) == "6"
@@ -20,7 +20,7 @@ test "watch a paused call using its own bindings and a different caller" {
 test "a watch cannot execute program code even through an alias or a list" {
     let source = "var n=1; fn touch(){n=n+1;print n;n} let xs=[touch];\nn"
     let d = sample_debug(source)?
-    assert set_break(mut d,debug_file(d.listing,Source { path:"demo",text:source }),2,true)
+    assert set_break(mut d,debug_file(d.listing,Source { path:"demo",text:source.clone() }),2,true)
     assert proceed(mut d,.Go) == Halt.Breakpoint
     for expr in ["touch()","xs[0]()","{n=8; n}","{print 1; n}","fn(){1}","n;touch()","{while true {}}","{let x=2; x}","1/0"] {
         assert (try watch(d,0,expr)) is .Err

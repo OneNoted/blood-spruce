@@ -1,11 +1,12 @@
 namespace spruce
 
+@derive(std.Json)
 struct Completion { label: str, kind: u64, detail: str, textEdit: TextEdit }
 
-fn offer(mut items: Vec<Completion>, name: str, kind: u64, detail: str, range: Span) {
+fn offer(mut items: Vec<Completion>, name: str, kind: u64, move detail: str, range: Span) {
     for item in items { if item.label == name { return } }
-    let edit = TextEdit { range, newText:name }
-    items.push(Completion { label:name, kind, detail, textEdit:edit })
+    let edit = TextEdit { range:range.clone(), newText:name.clone() }
+    items.push(Completion { label:name.clone(), kind, detail, textEdit:edit })
 }
 
 fn completions(doc: Document, at: u64) -> str {

@@ -44,7 +44,7 @@ fn scan(source: str) -> Vec<Token> fails { Problem } {
         } else if c >= 128 || !"(){}[],;:+-*/%.".contains(source[start..i]) {
             fail Problem { at: start, reason: "unexpected character" }
         }
-        output.push(Token { kind, text: source[start..i], at: start })
+        output.push(Token { kind, text: source[start..i].clone(), at: start })
     }
     output.push(Token { kind: .End, text: "", at: i })
     output

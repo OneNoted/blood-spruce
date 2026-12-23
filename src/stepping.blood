@@ -15,9 +15,9 @@ struct Debugger {
 }
 
 fn debugger(listing: Listing, limit: u64) -> Debugger {
-    let debug = Debugger { listing, limit }
+    let debug = Debugger { listing:listing.clone(), limit }
     for i: u64 in 0..listing.code.len() { debug.vm.boundaries.push(false) }
-    debug.breaks = debug.vm.boundaries
+    debug.breaks = debug.vm.boundaries.clone()
     for site in listing.sites {
         if !site.call { debug.vm.boundaries[site.pc] = true }
     }
@@ -52,7 +52,7 @@ fn run_until(mut debug: Debugger, motion: Motion) -> Halt fails { Problem } {
     loop {
         if advance_to(debug.listing.code,mut debug.vm,mut profile,debug.limit)? { return .Exit }
         if debug.vm.steps >= debug.limit {
-            fail Problem { at:debug.listing.code[debug.vm.pc].at, reason:"instruction limit reached", frames:debug.vm.calls }
+            fail Problem { at:debug.listing.code[debug.vm.pc].at, reason:"instruction limit reached", frames:debug.vm.calls.clone() }
         }
         if debug.breaks[debug.vm.pc] { return .Breakpoint }
         let depth = debug.vm.calls.len()

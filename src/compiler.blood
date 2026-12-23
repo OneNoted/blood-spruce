@@ -22,7 +22,7 @@ fn symbol(token: Token, text: str) -> bool {
 fn literal(token: Token) -> Value fails { Problem } {
     let at = token.at
     if token.kind == Kind.Number { return .Integer { n: decimal(token.text, at)? } }
-    if token.kind == Kind.Text { return .Text { s: token.text } }
+    if token.kind == Kind.Text { return .Text { s: token.text.clone() } }
     if token.kind == Kind.Word {
         if token.text == "nil" { return .Nil }
         if token.text == "true" || token.text == "false" { return .Flag { on: token.text == "true" } }
@@ -62,7 +62,7 @@ fn calculation(priority: u8, kind: Arithmetic) -> Infix {
 }
 
 fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
-    let token = c.tokens[c.here]
+    let token = c.tokens[c.here].clone()
     let at = token.at
     if depth >= 128 { fail Problem { at, reason: "expression too deeply nested" } }
     if token.kind == Kind.Cursor {
@@ -94,7 +94,7 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
             c.code.push(Instruction { op: .Load { slot }, at })
         } else if builtin_arity(token.text) is .Some { .. } {
             if c.indexing { let _ = define_local(mut c, token, .Builtin) }
-            c.code.push(constant(Value.Builtin { name: token.text }, at))
+            c.code.push(constant(Value.Builtin { name: token.text.clone() }, at))
         } else {
             fail unknown_name(token,false)
         }
@@ -106,7 +106,7 @@ fn expression(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
 
 fn expression_tail(mut c: Compiler, minimum: u8, depth: u64) fails { Problem } {
     loop {
-        let operator = c.tokens[c.here]
+        let operator = c.tokens[c.here].clone()
         if symbol(operator, "[") {
             subscript(mut c, operator.at, depth + 1)?
             continue

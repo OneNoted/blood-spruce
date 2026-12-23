@@ -1,7 +1,10 @@
 namespace spruce
 
+@derive(std.Json)
 struct DapFrame { id: u64, name: str, source: DapSource, line: u64, column: u64 }
+@derive(std.Json)
 struct DapScope { name: str, variablesReference: u64, namedVariables: u64, expensive: bool = false }
+@derive(std.Json)
 struct DapVariable {
     name: str
     value: str
@@ -30,9 +33,9 @@ fn dap_count(args: std.json.Value, key: str, fallback: u64) -> u64 fails { Input
 }
 
 fn dap_page(args: std.json.Value, start_key: str, count_key: str, size: u64) -> Page fails { InputError } {
-    let start = dap_count(args,start_key,0)?.min(size)
+    let start = std.num.min(dap_count(args,start_key,0)?,size)
     let count = dap_count(args,count_key,0)?
-    Page { start, end:if count == 0 { size } else { (start+count).min(size) } }
+    Page { start, end:if count == 0 { size } else { std.num.min(start+count,size) } }
 }
 
 fn dap_stack(adapter: Adapter, state: Console, request: Request) -> Reply fails { InputError } {
@@ -65,7 +68,7 @@ fn dap_scopes(handles: Handles, state: Console, args: std.json.Value) -> Reply f
     let locals = frame_locals(state.debug,index)
     let captures: u64 = 0
     for item in locals { if item.captured { captures += 1 } }
-    let scopes = [DapScope { name:"Locals", variablesReference:id+handles.frames, namedVariables:locals.len()-captures }]
+    let scopes: Vec<DapScope> = [DapScope { name:"Locals", variablesReference:id+handles.frames, namedVariables:locals.len()-captures }]
     if captures > 0 {
         scopes.push(DapScope { name:"Captures", variablesReference:id+2*handles.frames, namedVariables:captures })
     }
@@ -82,7 +85,7 @@ fn dap_variables(mut handles: Handles, state: Console, args: std.json.Value) -> 
     let items: Vec<Variable> = []
     if (json_string(args,"filter") ?? "") != "indexed" {
         for item in frame_locals(state.debug,index) {
-            if item.captured == captured { items.push(item) }
+            if item.captured == captured { items.push(item.clone()) }
         }
     }
     let page = dap_page(args,"start","count",items.len())?
@@ -96,11 +99,11 @@ fn dap_variables(mut handles: Handles, state: Console, args: std.json.Value) -> 
 
 fn dap_inspect(mut adapter: Adapter, request: Request) -> Reply fails { InputError } {
     if adapter.phase != DebugPhase.Stopped { fail InputError { why:"Program is not stopped" } }
-    let state = adapter.current ?? { fail InputError { why:"No program" } }
+    let state = adapter.current.clone() ?? { fail InputError { why:"No program" } }
     if request.command == "exceptionInfo" { return dap_exception(state,request)? }
     if request.command == "stackTrace" { return dap_stack(adapter,state,request)? }
     if request.command == "scopes" { return dap_scopes(adapter.handles,state,request.args)? }
-    let handles = adapter.handles
+    let handles = adapter.handles.clone()
     let reply = if request.command == "evaluate" {
         dap_evaluate(mut handles,state,request.args)?
     } else {

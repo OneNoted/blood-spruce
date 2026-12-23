@@ -1,5 +1,6 @@
 namespace spruce
 
+@derive(std.Json)
 struct DocumentLink { range: Span, target: str }
 
 fn sibling_uri(server: Server, doc: Document, name: str) -> Option<str> {

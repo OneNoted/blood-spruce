@@ -21,7 +21,7 @@ test "a block initializer cannot reset the nesting limit" {
 fn scope_names(source: str) -> Vec<str> fails { Problem } {
     let scope = probe_scope(source,source.len())?
     let names: Vec<str> = []
-    for local in scope.locals { names.push(local.name) }
+    for local in scope.locals { names.push(local.name.clone()) }
     names
 }
 

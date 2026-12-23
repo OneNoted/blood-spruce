@@ -18,7 +18,7 @@ fn first_object(handles: Handles) -> u64 {
     handles.first + 3*handles.frames
 }
 
-fn register_children(mut handles: Handles, node: Children) -> u64 fails { InputError } {
+fn register_children(mut handles: Handles, move node: Children) -> u64 fails { InputError } {
     if node.count == 0 { return 0 }
     let id = first_object(handles) + handles.children.len()
     if id > 2147483647 || handles.children.len() >= 16384 {
@@ -29,12 +29,12 @@ fn register_children(mut handles: Handles, node: Children) -> u64 fails { InputE
 }
 
 fn dap_variable(mut handles: Handles, name: str, value: Value) -> DapVariable fails { InputError } {
-    let member = DapVariable { name, type:type_name(value), value:dap_preview(value) }
+    let member = DapVariable { name:name.clone(), type:type_name(value), value:dap_preview(value) }
     if value is .List { items, .. } { member.indexedVariables = items.len() }
     if value is .Dict { fields, .. } { member.namedVariables = fields.len() }
     let count = member.indexedVariables+member.namedVariables
     if count > 0 {
-        member.variablesReference = register_children(mut handles,Children { value,first:0,count })?
+        member.variablesReference = register_children(mut handles,Children { value:value.clone(),first:0,count })?
     }
     member
 }
@@ -42,7 +42,7 @@ fn dap_variable(mut handles: Handles, name: str, value: Value) -> DapVariable fa
 fn dap_children(mut handles: Handles, id: u64, args: std.json.Value) -> Reply fails { InputError } {
     let offset = id-first_object(handles)
     if offset >= handles.children.len() { fail InputError { why:"Invalid or expired variable reference" } }
-    let node = handles.children[offset]
+    let node = handles.children[offset].clone()
     let filter = json_string(args,"filter") ?? ""
     let indexed = node.value is .List { .. }
     if (filter == "indexed" && !indexed) || (filter == "named" && indexed) {
@@ -54,8 +54,8 @@ fn dap_children(mut handles: Handles, id: u64, args: std.json.Value) -> Reply fa
     let end = node.first+page.end
     if end-i > 512 {
         while i < end {
-            let count = (end-i).min(256)
-            let group = Children { value:node.value,first:i,count }
+            let count = std.num.min(end-i,256)
+            let group = Children { value:node.value.clone(),first:i,count }
             let reference = register_children(mut handles,group)?
             result.push(DapVariable {
                 name:"[$i…${i+count-1}]", value:"$count entries",type:"range",variablesReference:reference,

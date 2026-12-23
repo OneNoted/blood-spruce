@@ -34,10 +34,10 @@ fn usage() -> str {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemFs } {
+    provide { std.sys.Host } {
         let mode = std.sys.Env.arg(0) ?? "--help"
         if mode == "--help" {
-            std.sys.Stdio.println(usage())
+            let _ = try std.sys.Stdio.write_out("${usage()}\n")
             return 0u8
         }
         if (mode == "lsp" || mode == "dap") && std.sys.Env.arg(1) is .None { return serve(mode == "dap") }
@@ -57,13 +57,14 @@ pub fn main() -> u8 {
             } else {
                 command(mode, arg)?
             }
-            std.sys.Stdio.print(result)
+            std.sys.Stdio.write_out(result)?
             0u8
         } catch {
             Problem { at, reason, frames } => {
                 std.sys.Stdio.eprintln(report_problem("<input>", arg, at, reason, frames))
                 1u8
             },
+            std.sys.IoError { .. } => 1u8,
             InputError { why } => {
                 std.sys.Stdio.eprintln(why)
                 1u8

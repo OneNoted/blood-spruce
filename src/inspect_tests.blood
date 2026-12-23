@@ -12,7 +12,7 @@ fn seen(debug: Debugger, index: u64) -> str {
 test "an outer live caller and a closure share actual cells" {
     let src = "let extra=nil;\nvar n=4;\nfn add(d){\n n=n+d;\n n\n}\nlet m=add(3);\nm"
     let d = sample_debug(src)?
-    let file = debug_file(d.listing,Source { path:"demo",text:src })
+    let file = debug_file(d.listing,Source { path:"demo",text:src.clone() })
     assert set_break(mut d,file,5,true)
     assert proceed(mut d,.Go) == Halt.Breakpoint
     let frames = debug_stack(d)
@@ -42,7 +42,7 @@ test "recursive parameters come from each frame and locals survive a trap" {
 test "shadowed names and anonymous self slots stay out of locals" {
     let src = "let n=1;let f=fn(n){ { let n=n+4;\n n } }; f(3)"
     let d = sample_debug(src)?
-    assert set_break(mut d,debug_file(d.listing,Source { path:"f",text:src }),2,true)
+    assert set_break(mut d,debug_file(d.listing,Source { path:"f",text:src.clone() }),2,true)
     assert proceed(mut d,.Go) == Halt.Breakpoint
     assert seen(d,0) == "n=7 "
     assert seen(d,1) == "f=<fn <anonymous>/1> n=1 "

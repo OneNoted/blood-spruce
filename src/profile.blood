@@ -23,7 +23,7 @@ fn enter_call(mut profile: Profile, name: str, at: u64, depth: u64) {
         }
     }
     profile.current = profile.rows.len()
-    profile.rows.push(Meter { name, at })
+    profile.rows.push(Meter { name:name.clone(), at })
 }
 
 fn measure(code: [Instruction]) -> Profile fails { Problem } {
@@ -34,7 +34,7 @@ fn measure(code: [Instruction]) -> Profile fails { Problem } {
 }
 
 fn format_profile(source: str, profile: Profile) -> str {
-    source_profile([Source { path: "<input>", text: source }], profile)
+    source_profile([Source { path: "<input>", text: source.clone() }], profile)
 }
 
 fn source_profile(files: [Source], profile: Profile) -> str {

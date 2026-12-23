@@ -31,5 +31,5 @@ fn probe_scope(source: str, at: u64) -> Scope fails { Problem } {
     let c = cursor_compiler(source,start)?
     let _ = try module_body(mut c,0)
     if !c.probed { fail invalid }
-    Scope { fragment:source[start..at], locals:c.names, marks:c.marks }
+    Scope { fragment:source[start..at].clone(), locals:c.names, marks:c.marks }
 }

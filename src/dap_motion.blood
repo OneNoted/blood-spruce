@@ -37,7 +37,7 @@ fn dap_move(mut debug: Debugger, cmd: str) fails { InputError } {
 }
 
 fn dap_resume(mut adapter: Adapter, request: Request) -> Reply fails { InputError } {
-    let state = adapter.current ?? { fail InputError { why:"No program" } }
+    let state = adapter.current.clone() ?? { fail InputError { why:"No program" } }
     let cmd = request.command
     let before = state.debug.vm.output.len()
     if cmd == "configurationDone" {

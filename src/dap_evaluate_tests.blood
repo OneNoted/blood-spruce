@@ -1,6 +1,7 @@
 namespace spruce
 
 test "evaluate uses the current frame unless a suspended frame is supplied" {
+    provide { std.sys.Host } {
     let a = stopped_ledger()
     let trace = dap_items(motion_packet(mut a,6,"stackTrace"),"stackFrames")?
     let caller = json_int(trace[1],"id") ?? 0
@@ -15,9 +16,11 @@ test "evaluate uses the current frame unless a suspended frame is supplied" {
     assert adapter_steps(a) == at
     let _ = motion_packet(mut a,11,"continue")
     assert packet(mut a,12,"evaluate",expr)[0].contains("\"success\":false")
+    }
 }
 
 test "adapter exception info names the failing source and accepts postmortem watches" {
+    provide { std.sys.Host } {
     let s = console_demo("fn bad(n){\n  42/n\n}\nbad(0)")?
     let a = Adapter { phase:.Configuring,current:.Some { value:s } }
     let _ = packet(mut a,3,"configurationDone","{}")
@@ -28,4 +31,5 @@ test "adapter exception info names the failing source and accepts postmortem wat
     assert check[0].contains("\"result\":\"true\"") && check[0].contains("\"type\":\"bool\"")
     assert motion_packet(mut a,6,"stepBack")[1].contains("\"reason\":\"step\"")
     assert motion_packet(mut a,7,"exceptionInfo")[0].contains("\"success\":false")
+    }
 }

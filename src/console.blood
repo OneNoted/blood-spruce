@@ -7,16 +7,16 @@ struct Console {
 }
 
 fn console(files: [Source], listing: Listing) -> Console {
-    let state = Console { debug:debugger(listing,1000000) }
-    for file in files { state.files.push(debug_file(listing,file)) }
+    let state = Console { debug:debugger(listing.clone(),1000000) }
+    for file in files { state.files.push(debug_file(listing,file.clone())) }
     state
 }
 
 fn console_file(state: Console, at: u64) -> DebugFile {
     for file in state.files {
-        if at >= file.source.start && at-file.source.start <= file.source.text.len() { return file }
+        if at >= file.source.start && at-file.source.start <= file.source.text.len() { return file.clone() }
     }
-    state.files[0]
+    state.files[0].clone()
 }
 
 fn stop_location(file: DebugFile, at: u64) -> str {
@@ -127,7 +127,7 @@ fn console_command(mut state: Console, line: str) -> str fails { Problem } {
     let before = state.debug.vm.output.len()
     let _ = proceed(mut state.debug,motion)
     state.selected = 0
-    let output = state.debug.vm.output
+    let output = state.debug.vm.output.clone()
     let text = ""
     if output.len() > before { text.push("output ${std.json.encode(output[before..])}\n") }
     text.push(stop_text(state))
@@ -139,14 +139,15 @@ fn debug_cli(path: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     try {
         let loaded = read_project(path,true)?
         let state = console(loaded.files,loaded.listing)
-        std.sys.Stdio.print(stop_text(state))
+        std.sys.Stdio.write_out(stop_text(state))?
         while std.sys.Env.arg(index) is .Some { value } {
             let text = console_command(mut state,value)?
-            std.sys.Stdio.print(text)
+            std.sys.Stdio.write_out(text)?
             index += 1
         }
         if state.debug.halt == Halt.Fault { 1u8 } else { 0u8 }
     } catch {
+        std.sys.IoError { .. } => 1u8,
         InputError { why } => {
             std.sys.Stdio.eprintln(why)
             1u8

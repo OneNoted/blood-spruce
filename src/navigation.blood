@@ -1,20 +1,22 @@
 namespace spruce
 
+@derive(std.Json)
 struct Location { uri: str, range: Span }
+@derive(std.Json)
 struct Highlight { range: Span, kind: u64 }
 
 fn query_document(server: Server, params: std.json.Value) -> Option<Document> {
     let item = json_field(params,"textDocument")
     let uri = json_string(item,"uri") ?? { return .None }
     let index = document_index(server,uri) ?? { return .None }
-    .Some { value:server.documents[index] }
+    .Some { value:server.documents[index].clone() }
 }
 
 fn query_offset(doc: Document, pos: std.json.Value) -> Option<u64> {
     let line = json_int(pos,"line") ?? { return .None }
     let column = json_int(pos,"character") ?? { return .None }
     if line < 0 || column < 0 || line > 2147483647 || column > 2147483647 { return .None }
-    byte_offset(doc.map,Point { line:line as u64, character:column as u64 })
+    byte_offset(doc.map,Point { line:line.to_u64(), character:column.to_u64() })
 }
 
 fn mark_span(doc: Document, mark: Occurrence) -> Span {
@@ -22,7 +24,7 @@ fn mark_span(doc: Document, mark: Occurrence) -> Span {
 }
 
 fn mark_location(doc: Document, mark: Occurrence) -> Location {
-    Location { uri:doc.uri, range:mark_span(doc,mark) }
+    Location { uri:doc.uri.clone(), range:mark_span(doc,mark) }
 }
 
 fn locations(doc: Document, selected: u64, params: std.json.Value) -> str {
@@ -80,6 +82,7 @@ fn editor_request(server: Server, id: str, method: str, params: std.json.Value) 
     rpc_result(id,std.json.encode(mark_location(doc,doc.marks[target.binding])))
 }
 
+@derive(std.Json)
 struct TextEdit { range: Span, newText: str }
 
 fn workspace_edit(doc: Document, changes: Vec<TextEdit>) -> str {
@@ -95,7 +98,7 @@ fn workspace_rename(doc: Document, id: str, selected: u64, params: std.json.Valu
         let changes: Vec<TextEdit> = []
         for edit in plan.edits {
             let range = editor_span(doc,edit.start,edit.end)
-            changes.push(TextEdit { range, newText:edit.text })
+            changes.push(TextEdit { range, newText:edit.text.clone() })
         }
         rpc_result(id,workspace_edit(doc,changes))
     } catch {

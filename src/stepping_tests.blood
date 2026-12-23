@@ -2,7 +2,7 @@ namespace spruce
 
 fn sample_debug(source: str) -> Debugger fails { Problem } {
     let file = module_source("main",source,0)?
-    debugger(link_program([file],true)?,1000000)
+    debugger(link_program([file.clone()],true)?,1000000)
 }
 
 test "step into, out and over an invocation without replaying output" {
@@ -41,7 +41,7 @@ test "a repeated statement is a fresh stop even at the same pc" {
 
 test "loop stepping spends a shared budget including implicit instructions" {
     let file = module_source("main","while true {}",0)?
-    let d = debugger(link_program([file],true)?,23)
+    let d = debugger(link_program([file.clone()],true)?,23)
     for i: u64 in 0..30 {
         if proceed(mut d,.Into) == Halt.Fault { break }
     }

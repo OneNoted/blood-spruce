@@ -116,7 +116,7 @@ fn sequence_in(mut c: Compiler, base: u64, depth: u64) -> bool fails { Problem }
     if c.names.len() > base {
         let at = c.tokens[c.here].at
         c.code.push(Instruction { op: .Release { base }, at })
-        while c.names.len() > base { let _ = c.names.pop() }
+        while c.names.len() > base { let _ = try c.names.pop() }
     }
     has_value
 }

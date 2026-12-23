@@ -64,18 +64,18 @@ fn invoke_builtin(name: str, args: [Value], at: u64) -> Value fails { Problem } 
             let fields = expect_dict(args[0], at)?
             let found = field_value(fields, expect_text(args[1], at)?)
             if name == "has" { return .Flag { on: found is .Some } }
-            found ?? args[2]
+            found ?? args[2].clone()
         },
         "range" => range_values(args, at)?,
         "split" => split_fields(args[0], args[1], at)?,
         "join" => join_fields(args[0], args[1], at)?,
-        "append" => append_value(args[0], args[1], at)?,
+        "append" => append_value(args[0], args[1].clone(), at)?,
         "put" => {
             if args[0] is .Dict { fields, .. } {
                 let key = expect_text(args[1], at)?
-                return edit_field(fields, key, .Some { value: args[2] }, at)?
+                return edit_field(fields.clone(), key, .Some { value: args[2].clone() }, at)?
             }
-            replace_value(args[0], args[1], args[2], at)?
+            replace_value(args[0], args[1], args[2].clone(), at)?
         },
         "remove" => edit_field(expect_dict(args[0], at)?, expect_text(args[1], at)?, .None, at)?,
         "len" => {

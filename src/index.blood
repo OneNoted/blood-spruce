@@ -39,12 +39,12 @@ fn element(value: Value, index: Value, at: u64) -> Value fails { Problem } {
     }
     let n = integer(index, at)?
     match value {
-        .List { items, .. } => items[lookup_index(n, items.len(), at)?],
+        .List { items, .. } => items[lookup_index(n, items.len(), at)?].clone(),
         .Text { s } => {
             let i = lookup_index(n, scalar_count(s), at)?
             let from = scalar_offset(s, i)
             let to = after_scalar(s, from)
-            Value.Text { s: s[from..to] }
+            Value.Text { s: s[from..to].clone() }
         },
         _ => { fail Problem { at, reason: "expected a list or text" } },
     }
@@ -76,7 +76,7 @@ fn extent(value: Value, at: u64) -> u64 fails { Problem } {
 fn bound(offset: i64, size: u64) -> u64 {
     let n = if offset < 0 { size.to_i64() + offset } else { offset }
     if n < 0 { return 0 }
-    n.to_u64().min(size)
+    std.num.min(n.to_u64(),size)
 }
 
 fn slice_stack(mut stack: Vec<Value>, start: bool, end: bool, at: u64) fails { Problem } {
@@ -85,14 +85,14 @@ fn slice_stack(mut stack: Vec<Value>, start: bool, end: bool, at: u64) fails { P
     let value = pop(mut stack, at)?
     let size = extent(value, at)?
     let from = bound(left, size)
-    let to = if end { bound(right, size).max(from) } else { size }
+    let to = if end { std.num.max(bound(right, size),from) } else { size }
     if value is .Text { s } {
         let lo = scalar_offset(s, from)
         let hi = scalar_offset(s, to)
-        stack.push(Value.Text { s: s[lo..hi] })
+        stack.push(Value.Text { s: s[lo..hi].clone() })
     } else if value is .List { items, .. } {
         let part: Vec<Value> = []
-        for i in from..to { part.push(items[i]) }
+        for i in from..to { part.push(items[i].clone()) }
         stack.push(list_value(part, at)?)
     }
 }

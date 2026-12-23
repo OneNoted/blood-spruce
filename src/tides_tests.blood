@@ -1,7 +1,7 @@
 namespace spruce
 
 test "tide windows keep the earliest tie and stop at missing samples" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.Host } {
         let source = std.sys.Fs.read_text("examples/tides.spr")?
         let out = command("run", source)?
         assert out == "Åsen 06:00–07:00\nGrey Sound 07:00–09:00\nSouth Bar closed\n"

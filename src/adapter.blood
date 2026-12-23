@@ -26,7 +26,7 @@ fn dap(mut adapter: Adapter, message: str) -> Vec<str> needs { std.sys.Fs } {
     let seq = json_int(packet,"seq") ?? 0
     let command = json_string(packet,"command") ?? ""
     let args = json_field(packet,"arguments")
-    let request = Request { seq, command, args }
+    let request = Request { seq, command:command.clone(), args:args.clone() }
     let result = try {
         if (json_string(packet,"type") ?? "") != "request" || seq <= 0 || seq > 2147483647 || command == "" {
             fail InputError { why:"Invalid debug request" }

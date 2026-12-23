@@ -10,7 +10,9 @@ struct Document {
     unbound: Option<Unbound> = .None
 }
 
+@derive(std.Json)
 struct Span { start: Point, end: Point }
+@derive(std.Json)
 struct Diagnostic { range: Span, severity: u64 = 1, source: str = "spruce", message: str }
 
 fn json_int(obj: std.json.Value, key: str) -> Option<i64> {
@@ -59,7 +61,7 @@ fn publish_diagnostics(uri: str, version: i64, diagnostics: Vec<Diagnostic>) -> 
 fn analyze(mut doc: Document) -> Vec<Diagnostic> {
     try {
         let file = module_source("buffer",doc.source,0)?
-        doc.links = file.links
+        doc.links = file.links.clone()
         doc.marks = module_names(file)?
         []
     } catch {
@@ -81,7 +83,7 @@ fn replacement_text(params: std.json.Value) -> Option<str> {
     .None
 }
 
-fn limit_diagnostic(uri: str, version: i64, message: str) -> str {
+fn limit_diagnostic(uri: str, version: i64, move message: str) -> str {
     let origin = Point { line:0, character:0 }
     let range = Span { start:origin, end:origin }
     publish_diagnostics(uri,version,[Diagnostic { range, message }])
@@ -103,7 +105,7 @@ fn synchronize(mut server: Server, method: str, params: std.json.Value) -> str {
     let existing = document_index(server,uri)
     if method == "textDocument/didClose" {
         let index = existing ?? { return "" }
-        let old = server.documents.remove(index)
+        let old = server.documents.remove(index) ?? { return "" }
         return publish_diagnostics(uri,old.version,[])
     }
     let version = json_int(item,"version") ?? { return "" }
@@ -120,7 +122,7 @@ fn synchronize(mut server: Server, method: str, params: std.json.Value) -> str {
     }
     let problem = check_source_budget(server,uri,source.len())
     if problem != "" { source = "" }
-    let doc = Document { uri, version, source, map: text_map(source) }
+    let doc = Document { uri:uri.clone(), version, source, map: text_map(source) }
     let response = if problem != "" {
         limit_diagnostic(uri,version,problem)
     } else {

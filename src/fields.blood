@@ -1,7 +1,7 @@
 namespace spruce
 
 fn expect_text(value: Value, at: u64) -> str fails { Problem } {
-    if value is .Text { s } { return s }
+    if value is .Text { s } { return s.clone() }
     fail Problem { at, reason: "expected text" }
 }
 
@@ -14,7 +14,7 @@ fn split_fields(value: Value, separator: Value, at: u64) -> Value fails { Proble
     while true {
         if items.len() >= TEXT_LIMIT / 4 { fail Problem { at, reason: "list exceeds 1 MiB" } }
         let end = text.find_from(sep, start) ?? text.len()
-        items.push(Value.Text { s: text[start..end] })
+        items.push(Value.Text { s: text[start..end].clone() })
         if end == text.len() { break }
         start = end + sep.len()
     }

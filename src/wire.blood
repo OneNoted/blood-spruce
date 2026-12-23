@@ -24,7 +24,7 @@ fn wire_length(header: str) -> u64 fails { WireError } {
         let i: u64 = 0
         while i < line.len() && line.byte(i) != ':' { i += 1 }
         if i == 0 || i == line.len() { fail WireError { message: "invalid header" } }
-        if line[0..i].to_ascii_lowercase() != "content-length" { continue }
+        if std.text.ascii_lower_str(line[0..i].clone()) != "content-length" { continue }
         if found { fail bad }
         found = true
         let digits = line[i+1..line.len()].trim()
@@ -32,7 +32,7 @@ fn wire_length(header: str) -> u64 fails { WireError } {
         for j: u64 in 0..digits.len() {
             let b = digits.byte(j)
             if !std.text.is_ascii_digit(b) { fail bad }
-            size = size * 10 + (b - '0') as u64
+            size = size * 10 + (b - '0').to_u64()
             if size > 8388608 { fail WireError { message: "request exceeds 8 MiB" } }
         }
     }
@@ -54,7 +54,7 @@ fn feed(mut wire: Wire, chunk: [u8]) -> Vec<str> fails { WireError } {
             wire.length = .Some { value: wire_length(wire.header[0..end])? }
         }
         let length = wire.length ?? 0
-        let take = (length - wire.body.len()).min(chunk.len() - i)
+        let take = std.num.min(length - wire.body.len(),chunk.len() - i)
         wire.body.push_bytes(chunk[i..i+take])
         i += take
         if wire.body.len() == length {

@@ -81,8 +81,8 @@ test "dictionary views align even for empty and non-ASCII keys" {
 
 test "dictionary loops visit the initial snapshot and support control flow" {
     let source = "var d = dict { \"b\":2, \"c\":3, \"a\":1 }; var text = \"\";"
-    let loop = "for k in d { d=put(remove(d,k),\"x\",7); if k==\"b\" { continue; } else {}; text = text+k; }"
-    assert eval("$source $loop [text, keys(d)]")? == "[\"ac\", [\"x\"]]"
+    let ring = "for k in d { d=put(remove(d,k),\"x\",7); if k==\"b\" { continue; } else {}; text = text+k; }"
+    assert eval("$source $ring [text, keys(d)]")? == "[\"ac\", [\"x\"]]"
     assert eval("$source for k in d { text = k; break; } text")? == "a"
     assert eval("for k in dict {} { print k; } true")? == "true"
 }

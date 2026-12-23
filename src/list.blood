@@ -37,14 +37,14 @@ fn element_size(value: Value) -> ElementSize {
     }
 }
 
-fn list_value(items: Vec<Value>, at: u64) -> Value fails { Problem } {
+fn list_value(move items: Vec<Value>, at: u64) -> Value fails { Problem } {
     let bytes: u64 = 2
     let depth: u64 = 1
     for i: u64 in 0..items.len() {
         if i != 0 { bytes += 2 }
         let size = element_size(items[i])
         if size.depth >= 64 { fail Problem { at, reason: "lists nested too deeply" } }
-        depth = depth.max(size.depth + 1)
+        depth = std.num.max(depth,size.depth + 1)
         bytes += size.bytes
         if bytes > TEXT_LIMIT { fail Problem { at, reason: "list exceeds 1 MiB" } }
     }
@@ -52,17 +52,17 @@ fn list_value(items: Vec<Value>, at: u64) -> Value fails { Problem } {
 }
 
 fn list_items(value: Value, at: u64) -> Vec<Value> fails { Problem } {
-    if value is .List { items, .. } { return items }
+    if value is .List { items, .. } { return items.clone() }
     fail Problem { at, reason: "expected a list" }
 }
 
-fn append_value(value: Value, item: Value, at: u64) -> Value fails { Problem } {
+fn append_value(value: Value, move item: Value, at: u64) -> Value fails { Problem } {
     let items = list_items(value, at)?
     items.push(item)
     list_value(items, at)?
 }
 
-fn replace_value(value: Value, index: Value, item: Value, at: u64) -> Value fails { Problem } {
+fn replace_value(value: Value, index: Value, move item: Value, at: u64) -> Value fails { Problem } {
     let items = list_items(value, at)?
     let i = lookup_index(integer(index, at)?, items.len(), at)?
     items[i] = item

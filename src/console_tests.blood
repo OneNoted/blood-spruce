@@ -2,7 +2,7 @@ namespace spruce
 
 fn console_demo(source: str) -> Console fails { Problem } {
     let code = link_program([module_source("demo",source,0)?],true)?
-    console([Source { path:"demo.spr",text:source }],code)
+    console([Source { path:"demo.spr",text:source.clone() }],code)
 }
 
 test "console visits a function twice and can evaluate the caller separately" {
@@ -34,7 +34,7 @@ test "linked filenames are matched exactly and invalid requests leave execution 
     let a = Source { path:"src/main.spr",text:"import lib;\nlib(5)" }
     let b = Source { path:"src/lib.spr",text:"fn f(x){\n x+1\n}\nf",start:a.text.len()+1 }
     let files = [module_source("main",a.text,0)?,module_source("lib",b.text,b.start)?]
-    let s = console([a,b],link_program(files,true)?)
+    let s = console([a.clone(),b.clone()],link_program(files,true)?)
     for cmd in ["break main:1","clear missing.spr:3","break lib.spr:3","break 1","break 0","break -1","run","frame -2"] {
         assert (try console_command(mut s,cmd)) is .Err
     }

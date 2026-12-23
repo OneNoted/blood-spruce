@@ -1,6 +1,6 @@
 namespace spruce
 
-fn stopped_ledger() -> Adapter {
+fn stopped_ledger() -> Adapter needs { std.sys.Fs } {
     let a = ledger_adapter()
     let _ = break_request(mut a,3,"[{\"line\":5}]")
     let _ = packet(mut a,4,"configurationDone","{}")
@@ -11,19 +11,20 @@ fn stopped_ledger() -> Adapter {
 fn dap_items(reply: [str], field: str) -> Vec<std.json.Value> fails { std.json.Bad } {
     let payload = std.json.decode<std.json.Value>(reply[0])?
     let body = json_field(payload,"body")
-    if json_field(body,field) is .List { items } { return items }
+    if json_field(body,field) is .List { items } { return [items.get(i).clone() for i in 0..items.len()] }
     []
 }
 
-fn scope_packet(mut a: Adapter, id: i64) -> Vec<str> {
+fn scope_packet(mut a: Adapter, id: i64) -> Vec<str> needs { std.sys.Fs } {
     packet(mut a,20,"scopes","{\"frameId\":$id}")
 }
 
-fn vars_packet(mut a: Adapter, id: i64) -> Vec<str> {
+fn vars_packet(mut a: Adapter, id: i64) -> Vec<str> needs { std.sys.Fs } {
     packet(mut a,21,"variables","{\"variablesReference\":$id}")
 }
 
 test "adapter pages a real caller and keeps locals separate from captures" {
+    provide { std.sys.Host } {
     let a = stopped_ledger()
     let trace = packet(mut a,6,"stackTrace","{\"threadId\":1,\"levels\":1}")
     let frames = dap_items(trace,"stackFrames")?
@@ -47,9 +48,11 @@ test "adapter pages a real caller and keeps locals separate from captures" {
     assert vars_packet(mut a,captures)[0].contains("\"success\":false")
     let _ = motion_packet(mut a,23,"reverseContinue")
     assert vars_packet(mut a,vars)[0].contains("\"success\":false")
+    }
 }
 
 test "adapter rejects absent and negative frame references and returns an empty page at the end" {
+    provide { std.sys.Host } {
     let a = ledger_adapter()
     assert motion_packet(mut a,3,"stackTrace")[0].contains("\"success\":false")
     let _ = packet(mut a,4,"configurationDone","{}")
@@ -57,4 +60,5 @@ test "adapter rejects absent and negative frame references and returns an empty 
     assert vars_packet(mut a,0)[0].contains("\"success\":false")
     assert packet(mut a,5,"stackTrace","{\"threadId\":1,\"startFrame\":9}")[0].contains("\"stackFrames\":[]")
     assert packet(mut a,6,"stackTrace","{\"threadId\":1,\"levels\":-1}")[0].contains("\"success\":false")
+    }
 }

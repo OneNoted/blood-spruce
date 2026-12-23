@@ -1,10 +1,11 @@
 namespace spruce
 
-fn break_request(mut a: Adapter, seq: u64, stops: str) -> Vec<str> {
+fn break_request(mut a: Adapter, seq: u64, stops: str) -> Vec<str> needs { std.sys.Fs } {
     packet(mut a,seq,"setBreakpoints","{\"source\":{\"path\":\"examples/ledger.spr\"},\"breakpoints\":$stops}")
 }
 
 test "adapter replaces a source set and respects real breakpoint columns" {
+    provide { std.sys.Host } {
     let a = ledger_adapter()
     let reply = break_request(mut a,3,"[{\"line\":5,\"column\":3},{\"line\":10},{\"line\":14,\"condition\":\"true\"}]")
     assert reply[0].contains("\"line\":5") && reply[0].contains("\"column\":9")
@@ -14,9 +15,11 @@ test "adapter replaces a source set and respects real breakpoint columns" {
     assert break_request(mut a,6,"[]")[0].contains("\"breakpoints\":[]")
     let done = motion_packet(mut a,7,"continue")
     assert done[1].contains("posted\\ndeclined") && done[3].contains("terminated")
+    }
 }
 
 test "zero-based clients can stop on the very first statement" {
+    provide { std.sys.Host } {
     let a = Adapter {}
     let _ = packet(mut a,1,"initialize","{\"adapterID\":\"spruce\",\"linesStartAt1\":false,\"columnsStartAt1\":false}")
     let _ = packet(mut a,2,"launch","{\"program\":\"examples/ledger.spr\"}")
@@ -25,9 +28,11 @@ test "zero-based clients can stop on the very first statement" {
     assert break_request(mut a,4,"\"invalid\"")[0].contains("\"success\":false")
     let stopped = packet(mut a,5,"configurationDone","{}")
     assert stopped[1].contains("\"reason\":\"breakpoint\"") && adapter_steps(a) == 0
+    }
 }
 
 test "adapter restricts source and stop discovery to the launched project" {
+    provide { std.sys.Host } {
     let a = ledger_adapter()
     let sources = packet(mut a,3,"loadedSources","{}")
     assert sources[0].contains("\"name\":\"ledger.spr\"") && sources[0].contains("\"path\":\"examples/ledger.spr\"")
@@ -38,4 +43,5 @@ test "adapter restricts source and stop discovery to the launched project" {
     let reply = packet(mut a,6,"breakpointLocations","{\"source\":{\"path\":\"examples/ledger.spr\"},\"line\":5,\"endLine\":6}")
     assert reply[0].contains("\"line\":5") && reply[0].contains("\"line\":6")
     assert !reply[0].contains("\"line\":7")
+    }
 }

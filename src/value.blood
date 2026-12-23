@@ -21,7 +21,7 @@ fn display(value: Value) -> str {
         .Function { name, arity, .. } => "<fn $name/$arity>",
         .Flag { on } => if on { "true" } else { "false" },
         .Integer { n } => "$n",
-        .Text { s } => s,
+        .Text { s } => s.clone(),
     }
 }
 

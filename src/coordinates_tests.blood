@@ -15,7 +15,7 @@ test "editor columns count UTF-16 code units within each logical line" {
 
 test "all scalar boundaries round trip through bare CR, LF and CRLF" {
     let doc = text_map("❄\rzz\n\r\n🐟")
-    for at in [0,3,4,5,6,7,9,13] {
+    for at in [0u64,3,4,5,6,7,9,13] {
         assert byte_offset(doc, point(doc, at)) == (Option.Some { value:at })
     }
     assert byte_offset(doc, Point { line:4, character:0 }) == .None

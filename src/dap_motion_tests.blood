@@ -1,6 +1,6 @@
 namespace spruce
 
-fn motion_packet(mut a: Adapter, seq: u64, op: str) -> Vec<str> {
+fn motion_packet(mut a: Adapter, seq: u64, op: str) -> Vec<str> needs { std.sys.Fs } {
     packet(mut a,seq,op,"{\"threadId\":1}")
 }
 
@@ -10,6 +10,7 @@ fn adapter_steps(a: Adapter) -> u64 {
 }
 
 test "adapter steps only after configuration and reports output independently" {
+    provide { std.sys.Host } {
     let a = ledger_adapter()
     assert motion_packet(mut a,3,"stepIn")[0].contains("\"success\":false")
     assert packet(mut a,4,"configurationDone","{}")[1].contains("\"reason\":\"entry\"")
@@ -33,9 +34,11 @@ test "adapter steps only after configuration and reports output independently" {
     assert a.phase == DebugPhase.Finished
     assert motion_packet(mut a,13,"next")[0].contains("\"success\":false")
     assert packet(mut a,14,"disconnect","{}").len() == 1
+    }
 }
 
 test "the default adapter launch runs after configuration" {
+    provide { std.sys.Host } {
     let a = Adapter {}
     handshake(mut a)
     let _ = packet(mut a,2,"launch","{\"program\":\"examples/ledger.spr\"}")
@@ -43,9 +46,11 @@ test "the default adapter launch runs after configuration" {
     let done = packet(mut a,3,"configurationDone","{}")
     assert done[1].contains("\"event\":\"output\"")
     assert done[3].contains("\"event\":\"terminated\"")
+    }
 }
 
 test "a runtime error is a debugger stop with reversible state" {
+    provide { std.sys.Host } {
     let a = Adapter { phase:.Configuring,current:.Some { value:console_demo("let z=0;\n42/z")? } }
     let stopped = packet(mut a,3,"configurationDone","{}")
     assert stopped[1].contains("\"reason\":\"exception\"") && stopped[1].contains("zero")
@@ -53,4 +58,5 @@ test "a runtime error is a debugger stop with reversible state" {
     assert motion_packet(mut a,4,"continue")[0].contains("\"success\":false")
     assert motion_packet(mut a,5,"stepBack")[1].contains("\"reason\":\"step\"")
     assert motion_packet(mut a,6,"stepOut")[1].contains("\"reason\":\"exception\"")
+    }
 }

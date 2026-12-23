@@ -8,16 +8,16 @@ enum Cursor {
 
 fn iterator(sequence: Value, at: u64) -> Cursor fails { Problem } {
     match sequence {
-        .Dict { fields, .. } => Cursor.Keys { fields, index: 0 },
-        .List { items, .. } => Cursor.Items { items, index: 0 },
-        .Text { s } => Cursor.Scalars { text: s, offset: 0 },
+        .Dict { fields, .. } => Cursor.Keys { fields: fields.clone(), index: 0 },
+        .List { items, .. } => Cursor.Items { items: items.clone(), index: 0 },
+        .Text { s } => Cursor.Scalars { text: s.clone(), offset: 0 },
         _ => { fail Problem { at, reason: "expected a list, text or dictionary" } },
     }
 }
 
 fn for_loop(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
     c.here += 1
-    let token = c.tokens[c.here]
+    let token = c.tokens[c.here].clone()
     check_binding(c, token, c.names.len())?
     let local = define_local(mut c, token, .Iterator)
     c.here += 1
@@ -32,7 +32,7 @@ fn for_loop(mut c: Compiler, at: u64, depth: u64) fails { Problem } {
     c.loops += 1
     let _ = block(mut c, depth)?
     c.loops -= 1
-    let _ = c.names.pop()
+    let _ = try c.names.pop()
     c.code.push(Instruction { op: .EndLoop { again: true }, at })
     let end = c.code.len()
     c.code[start].op = .BeginFor { end }
@@ -43,22 +43,22 @@ fn advance(frame: LoopFrame, mut loops: Vec<LoopFrame>, mut locals: Vec<Slot>) -
         let next = match cursor {
             .Keys { fields, index } => {
                 if index >= fields.len() { return frame.end }
-                locals.push(Slot.Direct { value: Value.Text { s: fields[index].key } })
-                Cursor.Keys { fields, index: index + 1 }
+                locals.push(Slot.Direct { value: Value.Text { s: fields[index].key.clone() } })
+                Cursor.Keys { fields: fields.clone(), index: index + 1 }
             },
             .Items { items, index } => {
                 if index >= items.len() { return frame.end }
-                locals.push(Slot.Direct { value: items[index] })
-                Cursor.Items { items, index: index + 1 }
+                locals.push(Slot.Direct { value: items[index].clone() })
+                Cursor.Items { items: items.clone(), index: index + 1 }
             },
             .Scalars { text, offset } => {
                 if offset >= text.len() { return frame.end }
                 let to = after_scalar(text, offset)
-                locals.push(Slot.Direct { value: Value.Text { s: text[offset..to] } })
-                Cursor.Scalars { text, offset: to }
+                locals.push(Slot.Direct { value: Value.Text { s: text[offset..to].clone() } })
+                Cursor.Scalars { text: text.clone(), offset: to }
             },
         }
-        let updated = frame
+        let updated = frame.clone()
         updated.cursor = .Some { value: next }
         loops.push(updated)
     }

@@ -1,7 +1,10 @@
 namespace spruce
 
+@derive(std.Json)
 struct ArgumentLabel { label: str }
+@derive(std.Json)
 struct SignatureInfo { label: str, parameters: Vec<ArgumentLabel> }
+@derive(std.Json)
 struct SignatureHelp { signatures: Vec<SignatureInfo>, activeSignature: u64, activeParameter: u64 }
 
 fn builtin_parameters(name: str, n: u64) -> Vec<str> {
@@ -30,7 +33,7 @@ fn describe_call(name: str, names: [str]) -> SignatureInfo {
     for arg in names {
         if parameters.len() > 0 { label.push(", ") }
         label.push(arg)
-        parameters.push(ArgumentLabel { label:arg })
+        parameters.push(ArgumentLabel { label:arg.clone() })
     }
     label.push(")")
     SignatureInfo { label, parameters }
@@ -44,12 +47,12 @@ fn signature_help(source: str, at: u64) -> str {
         let arity = builtin_arity(call.name) ?? { return "null" }
         for n in arity.low..arity.high+1 {
             signatures.push(describe_call(call.name,builtin_parameters(call.name,n)))
-            if call.parameter >= n { active = (active+1).min(arity.high-arity.low) }
+            if call.parameter >= n { active = std.num.min(active+1,arity.high-arity.low) }
         }
     } else {
         signatures.push(describe_call(call.name,call.parameters))
     }
     let count = signatures[active].parameters.len()
-    let parameter: u64 = if count == 0 { 0 } else { call.parameter.min(count-1) }
+    let parameter: u64 = if count == 0 { 0 } else { std.num.min(call.parameter,count-1) }
     std.json.encode(SignatureHelp { signatures, activeSignature:active, activeParameter:parameter })
 }

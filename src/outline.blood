@@ -1,5 +1,6 @@
 namespace spruce
 
+@derive(std.Json)
 struct SymbolInfo { name: str, kind: u64, location: Location }
 
 fn outline(doc: Document) -> str {
@@ -12,20 +13,20 @@ fn outline(doc: Document) -> str {
             .Constant => 14,
             _ => { continue },
         }
-        entries.push(SymbolInfo { name:mark.name, kind, location:mark_location(doc,mark) })
+        entries.push(SymbolInfo { name:mark.name.clone(), kind, location:mark_location(doc,mark) })
     }
     std.json.encode(entries)
 }
 
 fn describe_builtin(name: str) -> str {
-    let arity = builtin_arity(name) ?? { return name }
+    let arity = builtin_arity(name) ?? { return name.clone() }
     if arity.low != arity.high { return "builtin $name (${arity.low} to ${arity.high} arguments)" }
     if arity.low == 1 { return "builtin $name (1 argument)" }
     "builtin $name (${arity.low} arguments)"
 }
 
 fn signature(marks: [Occurrence], definition: Occurrence) -> str {
-    let name = definition.name
+    let name = definition.name.clone()
     let label = "fn $name("
     for i: u64 in 0..definition.arity {
         if i > 0 { label.push(", ") }
@@ -37,7 +38,7 @@ fn signature(marks: [Occurrence], definition: Occurrence) -> str {
 
 fn describe(marks: [Occurrence], item: Occurrence) -> str {
     let definition = marks[item.binding]
-    let name = definition.name
+    let name = definition.name.clone()
     match definition.role {
         .Function => signature(marks,definition),
         .Parameter => "parameter $name",
@@ -46,11 +47,13 @@ fn describe(marks: [Occurrence], item: Occurrence) -> str {
         .Variable => "var $name",
         .Iterator => "for $name",
         .Import | .Alias => "module $name",
-        .Read | .Write => name,
+        .Read | .Write => name.clone(),
     }
 }
 
+@derive(std.Json)
 struct Description { kind: str = "plaintext", value: str }
+@derive(std.Json)
 struct Hover { contents: Description, range: Span }
 
 fn hover(doc: Document, mark: Occurrence) -> str {

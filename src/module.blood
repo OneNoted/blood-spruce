@@ -26,25 +26,25 @@ fn module_source(name: str, source: str, start: u64) -> Module fails { Problem }
     let links: Vec<Import> = []
     while word(c.tokens[c.here], "import") {
         c.here += 1
-        let target = c.tokens[c.here]
+        let target = c.tokens[c.here].clone()
         if !name_token(target) { fail Problem { at: target.at, reason: "expected a sibling module name" } }
         c.here += 1
-        let alias = target
+        let alias = target.clone()
         if word(c.tokens[c.here], "as") {
             c.here += 1
-            alias = c.tokens[c.here]
+            alias = c.tokens[c.here].clone()
             c.here += 1
         }
         check_binding(c, alias, 0)?
         require_symbol(mut c, ";")?
-        links.push(Import { name: target.text, alias: alias.text, at: target.at, alias_at: alias.at })
-        c.names.push(Local { name: alias.text, writable: false })
+        links.push(Import { name: target.text, alias: alias.text.clone(), at: target.at, alias_at: alias.at })
+        c.names.push(Local { name: alias.text.clone(), writable: false })
     }
     for i in c.here..c.tokens.len() {
         let token = c.tokens[i]
         if word(token, "import") { fail Problem { at: token.at, reason: "imports must precede the module body" } }
     }
-    Module { name, start, tokens: c.tokens, body: c.here, links }
+    Module { name:name.clone(), start, tokens: c.tokens, body: c.here, links }
 }
 
 const MODULE_LIMIT: u64 = 64
@@ -80,7 +80,7 @@ fn visit_module(files: [Module], index: u64, site: u64, mut work: Traversal) fai
         }
         visit_module(files, target, link.at, mut work)?
     }
-    let _ = work.active.pop()
+    let _ = try work.active.pop()
     work.order.push(index)
 }
 
@@ -114,7 +114,7 @@ fn link_program(files: [Module], debugging: bool) -> Listing fails { Problem } {
     let listing = Listing {}
     for pos: u64 in 0..order.len() {
         let file = files[order[pos]]
-        let c = Compiler { tokens: file.tokens, here: file.body, code: listing.code, debugging, sites: listing.sites }
+        let c = Compiler { tokens: file.tokens.clone(), here: file.body, code: listing.code.clone(), debugging, sites: listing.sites.clone() }
         for i: u64 in 0..pos { c.names.push(Local { name: "", writable: false }) }
         for link in file.links {
             if c.names.len() >= 256 { fail Problem { at: link.at, reason: "too many local bindings" } }
@@ -123,7 +123,7 @@ fn link_program(files: [Module], debugging: bool) -> Listing fails { Problem } {
             if slot == pos { fail Problem { at: link.at, reason: "uninitialized module ${link.name}" } }
             c.code.push(Instruction { op: .Load { slot }, at: link.at })
             c.code.push(Instruction { op: .Bind, at: link.at })
-            c.names.push(Local { name: link.alias, writable: false })
+            c.names.push(Local { name: link.alias.clone(), writable: false })
         }
         let end = module_body(mut c, pos)?
         if pos + 1 < order.len() { c.code.push(Instruction { op: .Bind, at: end }) }

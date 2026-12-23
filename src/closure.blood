@@ -38,12 +38,12 @@ fn close_over(plan: CapturePlan, base: u64, mut locals: Vec<Slot>, mut cells: Ve
     for slot in plan.slots {
         if slot >= plan.width { fail Problem { at, reason: "invalid captured slot" } }
         let index = base + slot
-        let cell = match locals[index] {
+        let cell = match locals[index].clone() {
             .Shared { cell } => cell,
             .Direct { value } => {
                 if cells.len() >= 65536 { fail Problem { at, reason: "captured variable limit reached" } }
                 let id = cells.len()
-                cells.push(value)
+                cells.push(value.clone())
                 locals[index] = .Shared { cell: id }
                 id
             },

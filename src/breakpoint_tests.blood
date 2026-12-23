@@ -3,7 +3,7 @@ namespace spruce
 test "a repeated line breakpoint fires once per loop visit and clears" {
     let source = "for n in range(4){\r\n\r\n print n; print n+1;\r\n}\r\n"
     let d = sample_debug(source)?
-    let file = debug_file(d.listing,Source { path:"loop.spr",text:source })
+    let file = debug_file(d.listing,Source { path:"loop.spr",text:source.clone() })
     assert !set_break(mut d,file,0,true)
     assert !set_break(mut d,file,2,true)
     assert !set_break(mut d,file,4,true)
@@ -19,8 +19,8 @@ test "step over respects an imported function and file-scoped breakpoint replace
     let a = Source { path:"a.spr",text:"import b as foo;\nprint foo(5);\nprint foo(9);\n10" }
     let b = Source { path:"b.spr",text:"fn plus(n){\n n+3\n}\nplus", start:a.text.len()+1 }
     let d = debugger(link_program([module_source("a",a.text,0)?,module_source("b",b.text,b.start)?],true)?,500)
-    let main = debug_file(d.listing,a)
-    let lib = debug_file(d.listing,b)
+    let main = debug_file(d.listing,a.clone())
+    let lib = debug_file(d.listing,b.clone())
     assert !set_break(mut d,main,1,true)
     assert set_break(mut d,main,2,true)
     assert set_break(mut d,main,3,true)
@@ -35,7 +35,7 @@ test "step over respects an imported function and file-scoped breakpoint replace
 test "a multiline invocation has no executable stop on its call token" {
     let src = "let f=len;\nf\n([2])"
     let d = sample_debug(src)?
-    let file = debug_file(d.listing, Source { path:"call.spr", text:src })
+    let file = debug_file(d.listing, Source { path:"call.spr", text:src.clone() })
     assert !set_break(mut d,file,3,true)
     assert set_break(mut d,file,2,true)
     assert proceed(mut d,.Go) == Halt.Breakpoint

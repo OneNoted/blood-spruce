@@ -23,9 +23,9 @@ fn load_input(path: str) -> Value needs { std.sys.Fs, std.sys.Stdio } fails { In
     }
 }
 
-fn transform(code: Vec<Instruction>, input: Value) -> str fails { Problem } {
-    let program = code
+fn transform(move code: Vec<Instruction>, move input: Value) -> str fails { Problem } {
     let at = if code.len() > 0 { code[code.len()-1].at } else { 0 }
+    let program = move code
     program.push(constant(input, at))
     program.push(Instruction { op: .Call { argc: 1 }, at })
     let result = run_code(program)?

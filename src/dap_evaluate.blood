@@ -1,5 +1,6 @@
 namespace spruce
 
+@derive(std.Json)
 struct Evaluated {
     result: str
     type: str

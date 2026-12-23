@@ -35,11 +35,11 @@ fn serve(debugging: bool) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
             let messages = feed(mut wire, buffer.view_of())?
             for message in messages {
                 let output = if debugging {
-                    adapter_messages(mut adapter,[message])
+                    adapter_messages(mut adapter,[message.clone()])
                 } else {
-                    handle_messages(mut server,[message])
+                    handle_messages(mut server,[message.clone()])
                 }
-                for response in output { std.sys.Stdio.write_out(response.bytes())? }
+                for response in output { std.sys.Stdio.write_out(response)? }
                 if adapter.phase == DebugPhase.Closed || server.phase == Phase.Done { return 0u8 }
                 if server.phase == Phase.Aborted { return 1u8 }
             }
