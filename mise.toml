@@ -1,35 +1,21 @@
-[tools]
-rust = "1.96.1"
-
-[tools."cargo:AfkaraLP/transfusion"]
-version = "rev:543fb88ec255ab785ac9098b5693c81f5394a580"
-locked = true
-install_env = { TRANSFUSION_RUNTIME = "0", CARGO_BUILD_JOBS = "2", CARGO_NET_GIT_FETCH_WITH_CLI = "true" }
-
 [tasks.check]
-run = "transfusion check"
+run = "blood check"
+
+[tasks.lint]
+run = "blood lint $(git ls-files '*.blood')"
 
 [tasks.test]
-depends = ["check"]
-run = "transfusion test"
+run = "blood test"
 
-[tasks.run]
-run = "transfusion run --"
-
-[tasks.oracle]
-run = ["python3 tests/expressions.py", "python3 tests/scripts.py", "python3 tests/functions.py", "python3 tests/sequences.py", "python3 tests/records.py", "python3 tests/modules.py"]
-
-[tasks.editor]
-run = "python3 tests/server.py"
+[tasks.build]
+run = "mkdir -p build && blood build spruce.app.main -o build/spruce"
 
 [tasks.neovim]
-run = "nvim --headless -u NONE -i NONE -n -l tests/nvim.lua"
+description = "Drive the language server with a real Neovim"
+depends = ["build"]
+run = "nvim --headless -u NONE -i NONE -n -l tests/oracle/lsp.lua"
 
-[tasks.debugger]
-run = "python3 tests/debugger.py"
-
-[tasks.adapter]
-run = "python3 tests/adapter.py"
-
-[tasks.dap-neovim]
-run = "nvim --headless -u NONE -i NONE -n -l tests/dap.lua"
+[tasks.nvim-dap]
+description = "Drive the debug adapter with nvim-dap, found through $NVIM_DAP"
+depends = ["build"]
+run = "nvim --headless -u NONE -i NONE -n -l tests/oracle/dap.lua"
