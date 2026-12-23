@@ -1,17 +1,31 @@
 [tasks.check]
+description = "Check every package"
 run = "blood check"
 
 [tasks.lint]
+description = "Lint Spruce's own files"
 run = "blood lint $(git ls-files '*.blood')"
 
 [tasks.test]
+description = "Run the tests"
 run = "blood test"
 
 [tasks.build]
+description = "Build the program into build/spruce"
 run = "mkdir -p build && blood build -o build/spruce"
 
-[tasks.run]
-run = "blood run spruce.app.main --"
+[tasks.site]
+description = "Build the web page into build/site"
+run = "site/build.sh"
+
+[tasks.wasm]
+description = "Build the library a browser can load into build/spruce.wasm"
+run = "mkdir -p build && blood build spruce.web --target wasm32-unknown-unknown --emit cdylib --opt z -o build/spruce.wasm"
+
+[tasks.node]
+description = "Call the WebAssembly library from Node"
+depends = ["wasm"]
+run = "node tests/oracle/wasm.mjs"
 
 [tasks.neovim]
 description = "Drive the language server with a real Neovim"
@@ -22,12 +36,3 @@ run = "nvim --headless -u NONE -i NONE -n -l tests/oracle/lsp.lua"
 description = "Drive the debug adapter with nvim-dap, found through $NVIM_DAP"
 depends = ["build"]
 run = "nvim --headless -u NONE -i NONE -n -l tests/oracle/dap.lua"
-
-[tasks.wasm]
-description = "Build the library a browser can load"
-run = "mkdir -p build && blood build spruce.web --target wasm32-unknown-unknown --emit cdylib --opt z -o build/spruce.wasm"
-
-[tasks.node]
-description = "Call the WebAssembly library from Node"
-depends = ["wasm"]
-run = "node tests/oracle/wasm.mjs"

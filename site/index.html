@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spruce: a scripting language you can debug backwards</title>
+<meta name="description" content="Write a small script, watch it run as you type, then step back from a crash to its cause. A time travel debugger to try in your browser.">
+<link rel="canonical" href="https://onenoted.github.io/blood-spruce/">
+<meta name="theme-color" content="#d2e26a">
+<meta name="color-scheme" content="light">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Spruce">
+<meta property="og:title" content="Spruce: a scripting language you can debug backwards">
+<meta property="og:description" content="Write a small script, watch it run as you type, then step back from a crash to its cause.">
+<meta property="og:url" content="https://onenoted.github.io/blood-spruce/">
+<meta property="og:image" content="https://onenoted.github.io/blood-spruce/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A script beside a chart of the lines it ran, with the debugger standing at the moment before a variable changed">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="touch.png">
+<link rel="preload" href="fonts/sono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="spruce.js">
+<script type="module" src="app.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://onenoted.github.io/blood-spruce/#program",
+      "name": "Spruce",
+      "url": "https://onenoted.github.io/blood-spruce/",
+      "image": "https://onenoted.github.io/blood-spruce/card.png",
+      "description": "A small scripting language with a debugger that steps forwards and backwards, a profiler, and language and debug servers for editors.",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Linux, macOS, any browser with WebAssembly",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "Spruce source code",
+      "codeRepository": "https://github.com/OneNoted/blood-spruce",
+      "programmingLanguage": "Blood",
+      "targetProduct": { "@id": "https://onenoted.github.io/blood-spruce/#program" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="masthead">
+    <p class="brand"><img src="mark.svg" alt="" width="36" height="36">Spruce</p>
+    <nav aria-label="Project">
+      <a href="https://github.com/OneNoted/blood-spruce/blob/main/docs/language.md">Guide</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/OneNoted/blood-spruce">Source</a>
+    </nav>
+  </div>
+  <h1>Run your program backwards</h1>
+  <p class="lede">Spruce is a small scripting language with a debugger that steps both ways. This shop crashes on its last order. Step back through the sales, or pick <b>stock</b> below to jump to where it changed.</p>
+</header>
+
+<main>
+<section class="bench" aria-label="Playground">
+  <div class="bar">
+    <label for="example">Script</label>
+    <select id="example" disabled>
+      <option value="shop">A shop that crashes</option>
+      <option value="ledger">A till that declines a payment</option>
+      <option value="sort">Sorting a list</option>
+      <option value="tides">A tide table from text</option>
+      <option value="primes">Primes from closures</option>
+      <option id="own" value="own" hidden>Your script</option>
+    </select>
+    <p id="outcome" role="status"></p>
+    <button id="share" type="button" disabled>Copy link</button>
+  </div>
+  <div class="score" id="score">
+    <div class="code" id="code">
+      <div class="band" id="band" hidden></div>
+      <ol class="numbers" id="numbers" aria-hidden="true"></ol>
+      <div class="sheet">
+        <pre class="ink" id="ink" aria-hidden="true"></pre>
+        <pre class="flaw" id="flaw" aria-hidden="true"></pre>
+        <textarea id="text" aria-label="Script" rows="16" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off">
+{{shop}}
+</textarea>
+      </div>
+    </div>
+    <div class="track" id="track">
+      <canvas id="chart" role="img" aria-label="Which line ran when. The first moment is on the left, the last on the right."></canvas>
+    </div>
+  </div>
+  <div class="transport">
+    <button id="back" class="main" type="button" disabled>Step back</button>
+    <button id="forward" type="button" disabled>Step forward</button>
+    <button id="first" type="button" disabled>Start</button>
+    <button id="last" type="button" disabled>End</button>
+  </div>
+  <div class="time">
+    <input id="moment" type="range" min="0" max="1" value="1" aria-label="Moment" disabled>
+  </div>
+  <p class="place" id="place"></p>
+  <div class="calls" id="calls">
+    <noscript><p>The playground needs JavaScript. Everything below reads without it.</p></noscript>
+  </div>
+  <div class="printed">
+    <h2>Printed</h2>
+    <p class="hint" id="unprinted"></p>
+    <pre id="printed"></pre>
+  </div>
+</section>
+
+<section class="pair">
+  <div>
+    <h2>The same thing in a terminal</h2>
+    <p><code>spruce debug</code> runs the script to the crash. Then you set a breakpoint after the fact, on the line where a sale is done, and go back through the sales one by one. The last two answers show the jam: gone after one sale, still there before it.</p>
+    <p><code>watch</code> takes any expression and can call the functions of your script. It works on a copy, so looking never changes the run.</p>
+    <p><a href="https://github.com/OneNoted/blood-spruce/blob/main/docs/debugger.md">All debugger commands</a></p>
+  </div>
+<pre class="term" tabindex="0"><b>spruce debug examples/shop.spr continue \
+  'break 7' reverse 'watch stock' reverse 'watch stock' \
+  reverse 'watch stock'</b>
+{{session}}
+</pre>
+</section>
+
+<section class="pair">
+  <div>
+    <h2>In your editor</h2>
+    <p><code>spruce lsp</code> serves completion, hover, signature help, go to definition, references, spelling fixes and rename. A rename is compiled first and refused if it would make any name mean something else.</p>
+    <p><code>spruce dap</code> is the debugger for editors that speak the Debug Adapter Protocol, with step back and reverse continue. Both are tested with Neovim.</p>
+    <p><a href="https://github.com/OneNoted/blood-spruce/blob/main/docs/editors.md">Set up your editor</a></p>
+  </div>
+<pre class="term" tabindex="0"><b>vim.lsp.start({
+  name = "spruce",
+  cmd = { "spruce", "lsp" },
+})</b></pre>
+</section>
+
+<section class="pair">
+  <div>
+    <h2>The language in six lines</h2>
+    <p>Whole numbers, text, lists, dictionaries, functions and closures. Values never change behind your back: <code>put</code> gives you a new list or dictionary. A block has the value of its last expression, so <code>if</code> does too.</p>
+    <p>Scripts can import other files, and read and write JSON. Press a line to open it in the playground.</p>
+    <p><a href="https://github.com/OneNoted/blood-spruce/blob/main/docs/language.md">Language guide</a></p>
+  </div>
+  <ul class="lines">
+    <li><button type="button" disabled>"marmalade"[:3] + "y"</button> <samp>"mary"</samp></li>
+    <li><button type="button" disabled>range(7, 0, -2)[1:]</button> <samp>[5, 3, 1]</samp></li>
+    <li><button type="button" disabled>if 17 % 5 &gt; 2 { "more" } else { "less" }</button> <samp>"less"</samp></li>
+    <li><button type="button" disabled>fn adder(n) { fn(x) { x + n } } adder(2)(40)</button> <samp>42</samp></li>
+    <li><button type="button" disabled>put(dict { "tea": 6 }, "jam", 4)</button> <samp>dict {"jam": 4, "tea": 6}</samp></li>
+    <li><button type="button" disabled>parse_json("{\"open\": [8, 18]}")["open"][-1]</button> <samp>18</samp></li>
+  </ul>
+</section>
+
+<section class="pair">
+  <div>
+    <h2>Filter JSON with a function</h2>
+    <p>A script whose last value is a function becomes a filter. The JSON document goes in, and what the function returns comes out as JSON. Leave out the file name to read from a pipe.</p>
+  </div>
+<pre class="term" tabindex="0"><b>spruce filter examples/dispatch.spr examples/orders.json</b>
+{"pending":[3],"regions":{"East":8,"South, coastal":15,"West":10},"shipped":33}</pre>
+</section>
+
+<section class="pair">
+  <div>
+    <h2>How it goes back</h2>
+    <p>It starts again and stops one statement earlier. A Spruce script can't read a clock, a random number or a file while it runs, so the same script always takes the same path, and any moment can be reached by counting to it.</p>
+    <p>That needs no snapshots of memory, and it is quick: the machine counts to 100,000 instructions in under 3 milliseconds on a desktop computer. At the end of 100 million instructions, a step back takes between one and two seconds.</p>
+  </div>
+  <div>
+    <h2>Use it in your own page</h2>
+    <p>The playground is the real compiler and machine, built as a WebAssembly file of 250 KB with a small JavaScript module. It runs in your browser and sends your script nowhere.</p>
+<pre class="term" tabindex="0"><b>import { load } from './spruce.js'
+
+const spruce = await load(fetch('spruce.wasm'))
+spruce.run('6 * 7').value
+spruce.revisit(script, 12).frames</b></pre>
+    <p><a href="https://github.com/OneNoted/blood-spruce/blob/main/docs/library.md">The four calls and their answers</a></p>
+  </div>
+</section>
+
+<section class="pair" id="install">
+  <div>
+    <h2>Install</h2>
+    <p>Take the archive for your system from the <a href="https://github.com/OneNoted/blood-spruce/releases/latest">latest release</a>: Linux on x86-64 or ARM, or macOS on Apple silicon. The one program inside needs nothing else.</p>
+    <p>Or build it with <a href="https://blood-lang.org">Blood</a>, the language it is written in.</p>
+  </div>
+<pre class="term" tabindex="0"><b>git clone https://github.com/OneNoted/blood-spruce
+cd blood-spruce
+blood pkg fetch
+mkdir -p build
+blood build -o build/spruce
+build/spruce run examples/shop.spr</b></pre>
+</section>
+
+<section class="pair">
+  <div>
+    <h2>What it doesn't do</h2>
+    <ul>
+      <li>Numbers are whole, 64 bits wide. There are no fractions.</li>
+      <li>Scripts have no access to files, network or time. They print, or answer a JSON filter.</li>
+      <li>Lists and dictionaries are copied when you add to them. Tens of thousands of items are fine, millions are not.</li>
+      <li>A run ends after 100 million instructions unless you allow more, and the playground stops at 100,000.</li>
+      <li>Blood is pre-alpha, so expect Spruce to change with it.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>If you like this</h2>
+    <ul>
+      <li><a href="https://github.com/OneNoted/blood-hearth">Hearth</a> steps through WebAssembly files and shows where a result came from.</li>
+      <li><a href="https://github.com/OneNoted/blood-shuttle">Shuttle</a> generates parsers from a grammar, and draws the tree as you type.</li>
+      <li><a href="https://github.com/OneNoted/blood-firefly">Firefly</a> is a 16-bit computer whose whole state is one value.</li>
+      <li>All of them are part of a <a href="https://github.com/OneNoted/blood-transfusions-boogaloo">collection of programs in Blood</a>.</li>
+    </ul>
+  </div>
+</section>
+</main>
+</body>
+</html>
