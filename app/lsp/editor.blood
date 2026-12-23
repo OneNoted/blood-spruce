@@ -18,24 +18,21 @@ pub struct Desk {
     pub byte_limit: u64 = OPEN_BYTES
 }
 
-pub struct Editor { priv server: jsonrpc.Server<Desk> }
-
-pub fn Editor.new() -> Editor { Editor { server: jsonrpc.Server.new(Desk {}) } }
-
-pub fn Editor.receive(mut e: Editor, message: str) -> Vec<str> {
-    let answer = e.server.handle_str(message)
-    let replies = e.server.handler().outbox.clone()
+pub fn Desk.receive(mut d: Desk, message: str) -> Vec<str> {
+    let server = jsonrpc.Server.new(std.mem.replace(mut d, Desk {}))
+    let answer = server.handle_str(message)
+    d = server.into_handler()
+    let replies = std.mem.take(mut d.outbox)
     if answer is .Some(text) { replies.push(text) }
     replies
 }
 
-pub fn Editor.exit_status(e: Editor) -> Option<u8> {
-    if e.server.handler().phase is .Exited(status) { .Some(status) } else { .None }
+pub fn Desk.exit_status(d: Desk) -> Option<u8> {
+    if d.phase is .Exited(status) { .Some(status) } else { .None }
 }
 
 impl jsonrpc.Handler for Desk {
     fn call(mut d: Self, req: jsonrpc.RequestView, mut out: jsonrpc.ResultWriter) fails { jsonrpc.RpcError } {
-        d.outbox.clear()
         let method = req.method_str() ?? { fail jsonrpc.RpcError.invalid_request() }
         match (d.phase, method) {
             (.Fresh, "initialize") => {
@@ -53,7 +50,6 @@ impl jsonrpc.Handler for Desk {
         }
     }
     fn notify(mut d: Self, req: jsonrpc.RequestView) {
-        d.outbox.clear()
         let method = req.method_str() ?? { return }
         if method == "exit" { d.phase = .Exited(if d.phase == .Closing { 0 } else { 1 }) }
         if d.phase == .Running { d.synchronize(method, req) }

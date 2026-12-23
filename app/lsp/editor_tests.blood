@@ -1,37 +1,37 @@
 namespace spruce.app
 
-fn send(mut e: Editor, method: str, params: str, id: str = "") -> str {
+fn send(mut e: Desk, method: str, params: str, id: str = "") -> str {
     let numbered = if id.is_empty() { "" } else { "\"id\":$id," }
     std.text.join(e.receive("{\"jsonrpc\":\"2.0\",$numbered\"method\":\"$method\",\"params\":$params}"), "\n")
 }
 
-fn ask(mut e: Editor, method: str, params: str) -> str {
+fn ask(mut e: Desk, method: str, params: str) -> str {
     let reply = send(mut e, "textDocument/$method", params, "21")
     let body = reply.strip_prefix("{\"jsonrpc\":\"2.0\",\"result\":") ?? { return reply }
     body.strip_suffix(",\"id\":21}") ?? body
 }
 
-fn running() -> Editor {
-    let e = Editor.new()
+fn running() -> Desk {
+    let e = Desk {}
     let _ = send(mut e, "initialize", "{\"capabilities\":{}}", "0")
     e
 }
 
 const SCRIPT: str = "untitled:script"
 
-fn open_text(mut e: Editor, text: str, uri: str = SCRIPT) -> str {
+fn open_text(mut e: Desk, text: str, uri: str = SCRIPT) -> str {
     send(mut e, "textDocument/didOpen", "{\"textDocument\":{\"uri\":\"$uri\",\"languageId\":\"spruce\",\"version\":1,\"text\":${std.json.encode(text)}}}")
 }
 
-fn change_text(mut e: Editor, text: str, version: i64) -> str {
+fn change_text(mut e: Desk, text: str, version: i64) -> str {
     send(mut e, "textDocument/didChange", "{\"textDocument\":{\"uri\":\"$SCRIPT\",\"version\":$version},\"contentChanges\":[{\"text\":${std.json.encode(text)}}]}")
 }
 
-fn close(mut e: Editor, uri: str = SCRIPT) -> str {
+fn close(mut e: Desk, uri: str = SCRIPT) -> str {
     send(mut e, "textDocument/didClose", "{\"textDocument\":{\"uri\":\"$uri\"}}")
 }
 
-fn ask_at(mut e: Editor, method: str, column: u64, more: str = "", uri: str = SCRIPT) -> str {
+fn ask_at(mut e: Desk, method: str, column: u64, more: str = "", uri: str = SCRIPT) -> str {
     ask(mut e, method, "{\"textDocument\":{\"uri\":\"$uri\"},\"position\":{\"line\":0,\"character\":$column}$more}")
 }
 
@@ -42,7 +42,7 @@ fn span(from: u64, to: u64, line: u64 = 0) -> str {
 fn found(from: u64, to: u64, uri: str = SCRIPT) -> str { "{\"uri\":\"$uri\",\"range\":${span(from, to)}}" }
 
 test "initialization and shutdown are ordered and request ids round trip" {
-    let e = Editor.new()
+    let e = Desk {}
     assert send(mut e, "ping", "{}", "0").contains("-32002")
     let hello = send(mut e, "initialize", "{}", "\"λ:2\"")
     assert hello.contains("\"id\":\"λ:2\"") && hello.contains("\"positionEncoding\":\"utf-16\"")
@@ -57,8 +57,12 @@ test "initialization and shutdown are ordered and request ids round trip" {
 
 test "malformed messages do not disturb the next request" {
     let e = running()
+    assert open_text(mut e, "let x = ;").contains("expected an expression")
     assert e.receive("{")[0].contains("-32700")
-    for bad in ["null", "[]", "{}", "{\"jsonrpc\":\"1\",\"method\":\"exit\"}"] { assert e.receive(bad)[0].contains("-32600") }
+    for bad in ["null", "[]", "{}", "{\"jsonrpc\":\"1\",\"method\":\"exit\"}"] {
+        let replies = e.receive(bad)
+        assert replies.len() == 1 && replies[0].contains("-32600")
+    }
     for id in ["{}", "false", "2.5"] { assert send(mut e, "shutdown", "{}", id).contains("-32600") }
     assert send(mut e, "unknown", "{}") == "" && e.exit_status() == .None
     let _ = send(mut e, "exit", "{}")
@@ -79,8 +83,7 @@ test "a problem is published at its UTF-16 range and cleared by the next good ve
 }
 
 test "documents share a budget and closing one returns its room" {
-    let desk = Desk { open_limit: 2, byte_limit: 13 }
-    let e = Editor { server: jsonrpc.Server.new(desk) }
+    let e = Desk { open_limit: 2, byte_limit: 13 }
     let _ = send(mut e, "initialize", "{}", "0")
     assert open_text(mut e, "let x=2; x").contains("\"diagnostics\":[]")
     assert open_text(mut e, "true", "b").contains("too large together")
@@ -167,7 +170,7 @@ test "a correction is offered only at the unknown word" {
 const MAIN: str = "file:///route%20one/main.spr"
 const FARE: str = "file:///route%20one/fare.spr"
 
-fn links(mut e: Editor) -> str { ask(mut e, "documentLink", "{\"textDocument\":{\"uri\":\"$MAIN\"}}") }
+fn links(mut e: Desk) -> str { ask(mut e, "documentLink", "{\"textDocument\":{\"uri\":\"$MAIN\"}}") }
 
 test "imports lead to a sibling only while it is open" {
     let e = running()

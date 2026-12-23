@@ -62,10 +62,10 @@ pub fn receive(mut wire: Wire) -> Option<str> needs { std.sys.Stdio } fails { Fa
 
 pub fn serve_editor() -> u8 needs { std.sys.Stdio } fails { Failure, std.sys.IoError } {
     let wire = Wire {}
-    let editor = Editor.new()
+    let desk = Desk {}
     while receive(mut wire)? is .Some(message) {
-        for reply in editor.receive(message) { say(framed(reply))? }
-        if editor.exit_status() is .Some(status) { return status }
+        for reply in desk.receive(message) { say(framed(reply))? }
+        if desk.exit_status() is .Some(status) { return status }
     }
     1
 }
