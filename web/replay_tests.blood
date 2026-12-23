@@ -38,7 +38,7 @@ test "a moment shows each call with its variables" {
     assert crash.frames[1].start.line == 5
     let jam = crash.frames[0].variables.find({ v => v.name == "jam" }).get()?
     assert jam.value == "0" && jam.type == "int" && jam.captured
-    let start = revisit(SHOP, 1000, 2)
+    let start = revisit(SHOP, 1000, 4)
     assert start.frames[0].name == "sell" && start.frames[0].variables.any({ v => v.name == "jam" && v.value == "3" })
     assert revisit(SHOP, 1000, last + 9).steps == crash.steps
 }
