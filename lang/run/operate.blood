@@ -146,11 +146,7 @@ pub fn Heap.invoke(mut h: Heap, builtin: Builtin, args: [Value]) -> Value fails 
             let key = h.text(args[1])?.to_owned()
             .Flag(h.find(args[0], key)?.is_ok())
         },
-        .Int => .Integer(try { std.num.parse_i64(h.text(args[0])?)? } catch {
-            std.Malformed { .. } => fail .Expected("decimal digits"),
-            std.Overflow => fail .IntegerRange,
-            fault => fail fault,
-        }),
+        .Int => h.parse_integer(args[0])?,
         .Join => h.join(args[0], args[1])?,
         .Keys => h.add_list([.Text(field.key) for field in h.fields(args[0])?])?,
         .Len => .Integer(h.length(args[0])?.to_i64()),
@@ -177,6 +173,15 @@ pub fn Heap.invoke(mut h: Heap, builtin: Builtin, args: [Value]) -> Value fails 
         },
         .Type => h.add_text(args[0].type_name()),
         .Values => h.add_list([field.value for field in h.fields(args[0])?])?,
+    }
+}
+
+priv fn Heap.parse_integer(mut h: Heap, digits: Value) -> Value fails { Fault } {
+    h.touched += h.text(digits)?.len()
+    try { .Integer(std.num.parse_i64(h.text(digits)?)?) } catch {
+        std.Malformed { .. } => fail .Expected("decimal digits"),
+        std.Overflow => fail .IntegerRange,
+        fault => fail fault,
     }
 }
 
@@ -226,6 +231,7 @@ priv fn Heap.split(mut h: Heap, text: Value, separator: Value) -> Value fails { 
 
 priv fn Heap.join(mut h: Heap, list: Value, separator: Value) -> Value fails { Fault } {
     let gap = h.text(separator)?.to_owned()
+    h.touched += h.items(list)?.len() * ITEM_BYTES
     let out = ""
     for i in 0..h.items(list)?.len() {
         if i > 0 { out.push(gap) }

@@ -36,6 +36,10 @@ test "work on large values costs steps in proportion" {
     let small = interpret("$source nil")?.steps
     assert interpret("$source a == a + \"\"")?.steps > small + 2000
     assert message("$source while true { a == a + \"\"; }").contains("instruction limit reached")
+    let blanks = "var e = split(\",\", \",\"); for i in range(15) { e = e + e; }"
+    assert interpret("$blanks join(e, \"\")")?.steps > interpret("$blanks nil")?.steps + 1000
+    let zeros = "var z = \"0\"; for i in range(20) { z = z + z; }"
+    assert interpret("$zeros int(z)")?.steps > interpret("$zeros nil")?.steps + 1000
 }
 
 test "a crash leaves the machine at the failing instruction" {
