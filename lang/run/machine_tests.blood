@@ -72,6 +72,11 @@ test "exclusive step counts add up and recursion shares a row" {
     assert profile.rows[0].steps + profile.rows[1].steps == interpret(source)?.steps
 }
 
+test "a profile does not mind how much the program prints" {
+    let program = compile("var a = \"x\"; for i in range(19) { a = a + a; } for i in range(5) { print a; }")?
+    assert program.profile(100_000)?.rows.len() == 1
+}
+
 test "a profile has one row per declaration, whatever its name or number of instances" {
     let same_name = compile("fn a() { 1 } a(); { fn a() { 2 } a() }")?
     assert same_name.profile(STEP_LIMIT)?.rows.len() == 3

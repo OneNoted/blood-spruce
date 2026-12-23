@@ -14,6 +14,7 @@ pub fn Program.profile(p: Program, limit: u64) -> Profile fails { Crash } {
         let steps = vm.steps
         let function = vm.function()
         vm.step(p)?
+        let _ = vm.take_output()
         profile.rows[function].steps += vm.steps - steps
         if vm.depth() > depth { profile.rows[vm.function()].calls += 1 }
         profile.depth = std.num.max(profile.depth, vm.depth())
