@@ -1,0 +1,64 @@
+namespace spruce
+
+@derive(Copy, Eq)
+pub enum Builtin {
+    Append, Get, Has, Int, Join, Keys, Len, Pairs, ParseJson, Put, Range, Remove, Split, Str, ToJson, Type, Values
+}
+
+pub const BUILTINS: [Builtin; 17] = [
+    .Append, .Get, .Has, .Int, .Join, .Keys, .Len, .Pairs, .ParseJson, .Put, .Range, .Remove, .Split, .Str, .ToJson,
+    .Type, .Values,
+]
+
+pub struct Signature {
+    pub name: str
+    pub parameters: str
+    pub fewest: u64
+    pub most: u64
+}
+
+priv fn takes(move name: str, count: u64, move parameters: str) -> Signature {
+    Signature { name, parameters, fewest: count, most: count }
+}
+
+pub fn Builtin.signature(b: Builtin) -> Signature {
+    match b {
+        .Append => takes("append", 2, "list, value"),
+        .Get => takes("get", 3, "dictionary, key, default"),
+        .Has => takes("has", 2, "dictionary, key"),
+        .Int => takes("int", 1, "text"),
+        .Join => takes("join", 2, "items, separator"),
+        .Keys => takes("keys", 1, "dictionary"),
+        .Len => takes("len", 1, "value"),
+        .Pairs => takes("pairs", 1, "dictionary"),
+        .ParseJson => takes("parse_json", 1, "text"),
+        .Put => takes("put", 3, "collection, key, value"),
+        .Range => Signature { name: "range", parameters: "start, stop, step", fewest: 1, most: 3 },
+        .Remove => takes("remove", 2, "dictionary, key"),
+        .Split => takes("split", 2, "text, separator"),
+        .Str => takes("str", 1, "value"),
+        .ToJson => takes("to_json", 1, "value"),
+        .Type => takes("type", 1, "value"),
+        .Values => takes("values", 1, "dictionary"),
+    }
+}
+
+pub fn Builtin.named(name: str) -> Option<Builtin> {
+    for builtin in BUILTINS { if builtin.signature().name == name { return .Some(builtin) } }
+    .None
+}
+
+pub fn Builtin.describe(b: Builtin) -> str {
+    let Signature { name, fewest, most, .. } = b.signature()
+    "builtin $name (${argument_count(fewest, most)})"
+}
+
+pub fn argument_count(fewest: u64, most: u64) -> str {
+    let noun = if most == 1 { "argument" } else { "arguments" }
+    if fewest == most { "$most $noun" } else { "$fewest to $most $noun" }
+}
+
+pub fn Builtin.forms(b: Builtin) -> Vec<Vec<str>> {
+    if b == .Range { return [["stop"], ["start", "stop"], ["start", "stop", "step"]] }
+    [b.signature().parameters.split(", ")]
+}

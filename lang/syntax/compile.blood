@@ -1,0 +1,543 @@
+namespace spruce
+
+priv const DEPTH_LIMIT: u64 = 128
+priv const NAME_LIMIT: u64 = 256
+pub const ARGUMENT_LIMIT: u64 = 32
+
+@derive(Copy, Eq)
+pub enum Target { Binding(u64), Builtin(Builtin) }
+
+@derive(Copy, Eq)
+pub enum Access { Declare, Read, Write }
+
+@derive(Copy)
+pub struct Mention {
+    pub at: u64
+    pub target: Target
+    pub access: Access
+}
+
+@derive(Copy)
+pub struct OpenCall {
+    pub callee: u64
+    pub argument: u64 = 0
+}
+
+@derive(Copy)
+priv struct Context {
+    function: u64 = 0
+    loops: u64 = 0
+    block: Option<u64> = .None
+    innermost: Option<u64> = .None
+    names: u64 = 0
+    slots: u64 = 0
+}
+
+pub struct Compiler {
+    pub program: Program
+    pub mentions: Vec<Mention> = []
+    pub calls: Vec<OpenCall> = []
+    priv modules: Vec<str>
+    priv text: str
+    priv start: u64
+    priv tokens: Vec<Token>
+    priv here: u64 = 0
+    priv first_text: u64
+    priv context: Context
+    priv statement: Option<u64> = .None
+}
+
+pub fn Compiler.new(source: Source, scanned: Scanned, move program: Program, move modules: Vec<str> = []) -> Compiler {
+    let first_text = program.texts.len()
+    for text in scanned.texts { program.texts.push(text.clone()) }
+    let context = Context { slots: modules.len() }
+    Compiler {
+        program, modules, text: source.text.clone(), start: source.start, tokens: scanned.tokens.clone(), first_text,
+        context,
+    }
+}
+
+pub fn Compiler.innermost(c: Compiler) -> Option<u64> { c.context.innermost }
+
+priv fn Compiler.peek(c: Compiler) -> Token { c.tokens[c.here] }
+
+priv fn Compiler.next_is(c: Compiler, kind: Token.Kind) -> bool { c.tokens[c.here].kind == kind }
+
+priv fn Compiler.take(mut c: Compiler) -> Token {
+    c.here += 1
+    c.tokens[c.here - 1]
+}
+
+priv fn Compiler.accept(mut c: Compiler, kind: Token.Kind) -> bool {
+    if !c.next_is(kind) { return false }
+    c.here += 1
+    true
+}
+
+priv fn Compiler.expect(mut c: Compiler, kind: Token.Kind) fails { SyntaxError } {
+    if !c.accept(kind) { fail c.wrong(.Expected(kind.describe())) }
+}
+
+priv fn Compiler.wrong(c: Compiler, move mistake: Mistake) -> SyntaxError {
+    SyntaxError { at: c.peek().at, mistake }
+}
+
+priv fn Compiler.spelling(c: Compiler, token: Token) -> str {
+    c.text[token.at - c.start..token.end - c.start].clone()
+}
+
+priv fn Compiler.emit(mut c: Compiler, op: Op, at: u64) -> u64 {
+    let statement = std.mem.replace(mut c.statement, .None)
+    c.program.code.push(Instruction { op, at, scope: c.context.innermost, statement })
+    c.program.code.len() - 1
+}
+
+priv fn Compiler.land(mut c: Compiler, jump: u64) {
+    let end = c.program.code.len()
+    c.program.code[jump].op = match c.program.code[jump].op {
+        .And(_) => .And(end),
+        .Or(_) => .Or(end),
+        .Unless(_) => .Unless(end),
+        .Jump(_) => .Jump(end),
+        .For(_) => .For(end),
+        .Loop { start, .. } => .Loop { start, end },
+        op => op,
+    }
+}
+
+priv fn Compiler.introduce(mut c: Compiler, role: Role) -> u64 fails { SyntaxError } {
+    if !c.next_is(.Name) { fail c.wrong(.Expected("a name")) }
+    if c.context.names >= NAME_LIMIT { fail c.wrong(.TooManyNames) }
+    let token = c.peek()
+    let name = c.spelling(token)
+    let next = c.context.innermost
+    while next != c.context.block && next is .Some(id) {
+        if role != .Iterator && c.program.bindings[id].name == name { fail c.wrong(.NameTaken(name)) }
+        next = c.program.bindings[id].outer
+    }
+    c.here += 1
+    let id = c.program.bindings.len()
+    c.mentions.push(Mention { at: token.at, target: .Binding(id), access: .Declare })
+    c.program.bindings.push(Binding { name, at: token.at, role, declaration: id, function: c.context.function })
+    id
+}
+
+priv fn Compiler.enter(mut c: Compiler, binding: u64) {
+    c.program.bindings[binding].slot = c.context.slots
+    c.program.bindings[binding].outer = c.context.innermost
+    c.context.innermost = .Some(binding)
+    c.context.names += 1
+    c.context.slots += 1
+}
+
+priv fn Compiler.mention(mut c: Compiler, at: u64, binding: u64, access: Access) {
+    let target: Target = .Binding(c.program.bindings[binding].declaration)
+    c.mentions.push(Mention { at, target, access })
+}
+
+priv const PREFIX: u8 = 7
+
+priv fn infix(kind: Token.Kind) -> Option<(u8, Op)> {
+    match kind {
+        .Or => .Some((1, .Or(0))),
+        .And => .Some((2, .And(0))),
+        .Equal => .Some((3, .Binary(.Equal))),
+        .Different => .Some((3, .Binary(.Different))),
+        .Less => .Some((4, .Binary(.Less))),
+        .Greater => .Some((4, .Binary(.Greater))),
+        .AtMost => .Some((4, .Binary(.AtMost))),
+        .AtLeast => .Some((4, .Binary(.AtLeast))),
+        .Plus => .Some((5, .Binary(.Add))),
+        .Minus => .Some((5, .Binary(.Subtract))),
+        .Star => .Some((6, .Binary(.Multiply))),
+        .Slash => .Some((6, .Binary(.Divide))),
+        .Percent => .Some((6, .Binary(.Remainder))),
+        _ => .None,
+    }
+}
+
+priv fn Compiler.expression(mut c: Compiler, minimum: u8, depth: u64) fails { SyntaxError } {
+    if depth >= DEPTH_LIMIT { fail c.wrong(.TooDeep) }
+    let kind = c.peek().kind
+    match kind {
+        .Name => c.name()?,
+        .Number => c.number()?,
+        .Text(i) => c.constant(.Text(c.first_text + i)),
+        .True => c.constant(.Constant(.Flag(true))),
+        .False => c.constant(.Constant(.Flag(false))),
+        .Nil => c.constant(.Constant(.Nil)),
+        .OpenParen => {
+            c.here += 1
+            c.expression(0, depth + 1)?
+            c.expect(.CloseParen)?
+        },
+        .OpenBrace => { let _ = c.block(depth + 1)? },
+        .OpenBracket => c.list(depth + 1)?,
+        .Dict => c.dictionary(depth + 1)?,
+        .Minus | .Not => {
+            let at = c.take().at
+            c.expression(PREFIX, depth + 1)?
+            let _ = c.emit(if kind == .Not { .Not } else { .Negate }, at)
+        },
+        .Fn => {
+            let at = c.take().at
+            c.function(at, .None, depth + 1)?
+        },
+        .If => { let _ = c.conditional(depth + 1, false)? },
+        .Cursor => fail c.wrong(.Cursor),
+        _ => fail c.wrong(.Expected("an expression")),
+    }
+    c.operators(minimum, depth)?
+}
+
+priv fn Compiler.constant(mut c: Compiler, op: Op) {
+    let at = c.take().at
+    let _ = c.emit(op, at)
+}
+
+priv fn Compiler.number(mut c: Compiler) fails { SyntaxError } {
+    let n = std.num.parse_i64(c.spelling(c.peek())) ?? { fail c.wrong(.IntegerRange) }
+    c.constant(.Constant(.Integer(n)))
+}
+
+priv fn Compiler.name(mut c: Compiler) fails { SyntaxError } {
+    let token = c.peek()
+    let name = c.spelling(token)
+    if c.program.lookup(c.context.innermost, name) is .Some(id) {
+        c.mention(token.at, id, .Read)
+        c.constant(.Load(c.program.place(id, c.context.function)))
+    } else if Builtin.named(name) is .Some(builtin) {
+        c.mentions.push(Mention { at: token.at, target: .Builtin(builtin), access: .Read })
+        c.constant(.Constant(.Builtin(builtin)))
+    } else {
+        fail c.wrong(.UnknownName { name, writing: false })
+    }
+}
+
+priv fn Compiler.operators(mut c: Compiler, minimum: u8, depth: u64) fails { SyntaxError } {
+    loop {
+        let token = c.peek()
+        if token.kind == .OpenBracket { c.subscript(depth + 1)?; continue }
+        if token.kind == .OpenParen { c.arguments(depth + 1)?; continue }
+        let .Some((priority, op)) = infix(token.kind) else { return }
+        if priority < minimum { return }
+        c.here += 1
+        if op is .Binary(_) {
+            c.expression(priority + 1, depth + 1)?
+            let _ = c.emit(op, token.at)
+        } else {
+            let branch = c.emit(op, token.at)
+            c.expression(priority + 1, depth + 1)?
+            let _ = c.emit(.CheckFlag, token.at)
+            c.land(branch)
+        }
+    }
+}
+
+priv fn Compiler.subscript(mut c: Compiler, depth: u64) fails { SyntaxError } {
+    let at = c.take().at
+    let start = !c.next_is(.Colon)
+    if start { c.expression(0, depth)? }
+    if c.accept(.Colon) {
+        let end = !c.next_is(.CloseBracket)
+        if end { c.expression(0, depth)? }
+        let _ = c.emit(.Slice { start, end }, at)
+    } else {
+        let _ = c.emit(.Index, at)
+    }
+    c.expect(.CloseBracket)?
+}
+
+priv fn Compiler.arguments(mut c: Compiler, depth: u64) fails { SyntaxError } {
+    let level = c.calls.len()
+    c.calls.push(OpenCall { callee: c.tokens[c.here - 1].at })
+    let at = c.take().at
+    let count: u64 = 0
+    if !c.next_is(.CloseParen) {
+        loop {
+            if count == ARGUMENT_LIMIT { fail c.wrong(.TooManyArguments) }
+            c.calls[level].argument = count
+            c.expression(0, depth)?
+            count += 1
+            if !c.accept(.Comma) { break }
+        }
+    }
+    c.expect(.CloseParen)?
+    c.calls.truncate(level)
+    let _ = c.emit(.Call(count), at)
+}
+
+priv fn Compiler.list(mut c: Compiler, depth: u64) fails { SyntaxError } {
+    let at = c.take().at
+    let count: u64 = 0
+    while !c.next_is(.CloseBracket) {
+        c.expression(0, depth)?
+        count += 1
+        if !c.accept(.Comma) { break }
+    }
+    c.expect(.CloseBracket)?
+    let _ = c.emit(.List(count), at)
+}
+
+priv fn Compiler.dictionary(mut c: Compiler, depth: u64) fails { SyntaxError } {
+    let at = c.take().at
+    c.expect(.OpenBrace)?
+    let count: u64 = 0
+    while !c.next_is(.CloseBrace) {
+        c.expression(0, depth)?
+        c.expect(.Colon)?
+        c.expression(0, depth)?
+        count += 1
+        if !c.accept(.Comma) { break }
+    }
+    c.expect(.CloseBrace)?
+    let _ = c.emit(.Dict(count), at)
+}
+
+priv fn Compiler.function(mut c: Compiler, at: u64, declared: Option<u64>, depth: u64) fails { SyntaxError } {
+    if depth >= DEPTH_LIMIT { fail SyntaxError { at, mistake: .TooDeep } }
+    let outside = c.context
+    let id = c.program.functions.len()
+    let _ = c.emit(.Function(id), at)
+    c.context = Context { function: id, loops: 0, block: outside.innermost, slots: 1, ..outside }
+    let name = "<anonymous>"
+    if declared is .Some(declaration) {
+        name = c.program.bindings[declaration].name.clone()
+        let itself = c.program.bindings.len()
+        c.program.bindings.push(Binding {
+            name: name.clone(), at, role: .Function, declaration, function: id, outer: outside.innermost,
+        })
+        c.context.innermost = .Some(itself)
+        c.context.names += 1
+    }
+    c.program.functions.push(Function {
+        name, at, parent: outside.function, declaration: declared, entry: c.program.code.len(),
+    })
+    c.expect(.OpenParen)?
+    if !c.next_is(.CloseParen) {
+        loop {
+            if c.program.functions[id].parameters.len() == ARGUMENT_LIMIT { fail c.wrong(.TooManyArguments) }
+            let parameter = c.introduce(.Parameter)?
+            c.enter(parameter)
+            c.program.functions[id].parameters.push(c.program.bindings[parameter].name.clone())
+            if !c.accept(.Comma) { break }
+        }
+    }
+    c.expect(.CloseParen)?
+    let _ = c.block(depth)?
+    let _ = c.emit(.Return, c.tokens[c.here - 1].at)
+    c.program.functions[id].end = c.program.code.len()
+    c.context = outside
+}
+
+priv fn Compiler.block(mut c: Compiler, depth: u64) -> bool fails { SyntaxError } {
+    c.expect(.OpenBrace)?
+    let outside = c.context
+    c.context.block = outside.innermost
+    let gives_value = c.statements(depth)?
+    if c.context.slots > outside.slots { let _ = c.emit(.Release(outside.slots), c.peek().at) }
+    c.context = outside
+    c.expect(.CloseBrace)?
+    gives_value
+}
+
+priv fn Compiler.statements(mut c: Compiler, depth: u64) -> bool fails { SyntaxError } {
+    loop {
+        let next = c.peek()
+        if next.kind is .End | .CloseBrace {
+            let _ = c.emit(.Constant(.Nil), next.at)
+            return false
+        }
+        c.statement = .Some(next.at)
+        if c.statement(depth)? { return true }
+    }
+}
+
+priv fn Compiler.statement(mut c: Compiler, depth: u64) -> bool fails { SyntaxError } {
+    let token = c.peek()
+    let after = c.tokens[c.here + 1].kind
+    match token.kind {
+        .Let => c.declaration(.Let, depth)?,
+        .Var => c.declaration(.Var, depth)?,
+        .Fn if after != .OpenParen => c.named_function(depth + 1)?,
+        .Name if after == .Assign => c.assignment(depth)?,
+        .For => c.for_loop(depth + 1)?,
+        .While => c.while_loop(depth + 1)?,
+        .Break | .Continue => {
+            if c.context.loops == 0 { fail c.wrong(.LoopControlOutsideLoop) }
+            c.here += 1
+            c.expect(.Semicolon)?
+            let _ = c.emit(if token.kind == .Break { .Break } else { .Continue }, token.at)
+        },
+        .Return => {
+            if c.program.functions[c.context.function].is_script { fail c.wrong(.ReturnOutsideFunction) }
+            c.here += 1
+            if c.next_is(.Semicolon) { let _ = c.emit(.Constant(.Nil), token.at) } else { c.expression(0, depth)? }
+            c.expect(.Semicolon)?
+            let _ = c.emit(.Return, token.at)
+        },
+        .Print => {
+            c.here += 1
+            c.expression(0, depth)?
+            c.expect(.Semicolon)?
+            let _ = c.emit(.Print, token.at)
+        },
+        .If => {
+            if !c.conditional(depth + 1, true)? {
+                let _ = c.accept(.Semicolon)
+                let _ = c.emit(.Discard, token.at)
+                return false
+            }
+            c.operators(0, depth)?
+            return c.ends_block(token.at)
+        },
+        _ => {
+            c.expression(0, depth)?
+            return c.ends_block(token.at)
+        },
+    }
+    false
+}
+
+priv fn Compiler.ends_block(mut c: Compiler, at: u64) -> bool {
+    if !c.accept(.Semicolon) { return true }
+    let _ = c.emit(.Discard, at)
+    false
+}
+
+priv fn Compiler.declaration(mut c: Compiler, role: Role, depth: u64) fails { SyntaxError } {
+    c.here += 1
+    let binding = c.introduce(role)?
+    c.expect(.Assign)?
+    c.expression(0, depth)?
+    c.expect(.Semicolon)?
+    c.bind(binding)
+}
+
+priv fn Compiler.bind(mut c: Compiler, binding: u64) {
+    let _ = c.emit(.Bind, c.program.bindings[binding].at)
+    c.enter(binding)
+}
+
+priv fn Compiler.named_function(mut c: Compiler, depth: u64) fails { SyntaxError } {
+    c.here += 1
+    let binding = c.introduce(.Function)?
+    c.function(c.program.bindings[binding].at, .Some(binding), depth)?
+    c.bind(binding)
+}
+
+priv fn Compiler.assignment(mut c: Compiler, depth: u64) fails { SyntaxError } {
+    let token = c.peek()
+    let name = c.spelling(token)
+    let id = c.program.lookup(c.context.innermost, name) ?? { fail c.wrong(.UnknownName { name, writing: true }) }
+    if c.program.bindings[id].role != .Var { fail c.wrong(.ReadOnly(name)) }
+    c.mention(token.at, id, .Write)
+    c.here += 2
+    c.expression(0, depth)?
+    c.expect(.Semicolon)?
+    let _ = c.emit(.Store(c.program.place(id, c.context.function)), token.at)
+}
+
+priv fn Compiler.conditional(mut c: Compiler, depth: u64, may_skip: bool) -> bool fails { SyntaxError } {
+    let at = c.take().at
+    c.expression(0, depth)?
+    let skip = c.emit(.Unless(0), at)
+    let gives_value = c.block(depth)?
+    let jump = c.emit(.Jump(0), c.peek().at)
+    c.land(skip)
+    let complete = true
+    if c.accept(.Else) {
+        if c.next_is(.If) { complete = c.conditional(depth + 1, may_skip && !gives_value)? }
+        else { let _ = c.block(depth)? }
+    } else {
+        if !may_skip || gives_value { fail c.wrong(.Expected("'else'")) }
+        let _ = c.emit(.Constant(.Nil), at)
+        complete = false
+    }
+    c.land(jump)
+    complete
+}
+
+priv fn Compiler.while_loop(mut c: Compiler, depth: u64) fails { SyntaxError } {
+    let at = c.take().at
+    let start = c.program.code.len()
+    c.expression(0, depth)?
+    let skip = c.emit(.Unless(0), at)
+    let enter = c.emit(.Loop { start, end: 0 }, at)
+    c.loop_body(at, depth)?
+    c.land(skip)
+    c.land(enter)
+}
+
+priv fn Compiler.for_loop(mut c: Compiler, depth: u64) fails { SyntaxError } {
+    let at = c.take().at
+    let binding = c.introduce(.Iterator)?
+    c.expect(.In)?
+    c.expression(0, depth)?
+    let start = c.emit(.For(0), at)
+    let outside = c.context
+    c.enter(binding)
+    c.loop_body(at, depth)?
+    c.context = outside
+    c.land(start)
+}
+
+priv fn Compiler.loop_body(mut c: Compiler, at: u64, depth: u64) fails { SyntaxError } {
+    c.context.loops += 1
+    let _ = c.block(depth)?
+    c.context.loops -= 1
+    let _ = c.emit(.Continue, at)
+}
+
+pub struct Import {
+    pub module: str
+    pub alias: str
+    pub at: u64
+    pub alias_at: u64
+}
+
+pub fn Compiler.imports(mut c: Compiler) -> Vec<Import> fails { SyntaxError } {
+    let imports: Vec<Import> = []
+    while c.accept(.Import) {
+        let target = c.peek()
+        if target.kind != .Name { fail c.wrong(.Expected("a sibling module name")) }
+        let role: Role = if c.tokens[c.here + 1].kind == .As { .Alias } else { .Import }
+        if role == .Alias { c.here += 2 }
+        let binding = c.introduce(role)?
+        c.expect(.Semicolon)?
+        let module = c.spelling(target)
+        let _ = c.emit(.Load(.Local(c.modules.index_of(module) ?? 0)), target.at)
+        let _ = c.emit(.Bind, target.at)
+        c.enter(binding)
+        let Binding { name, at, .. } = c.program.bindings[binding].clone()
+        imports.push(Import { module, alias: name, at: target.at, alias_at: at })
+    }
+    for token in c.tokens[c.here..] {
+        if token.kind == .Import { fail SyntaxError { at: token.at, mistake: .LateImport } }
+    }
+    imports
+}
+
+pub fn Compiler.body(mut c: Compiler) fails { SyntaxError } {
+    let _ = c.statements(0)?
+    if !c.next_is(.End) { fail c.wrong(.TrailingInput) }
+    let results = c.modules.len()
+    if c.context.slots > results { let _ = c.emit(.Release(results), c.peek().at) }
+}
+
+pub fn Compiler.keep_result(mut c: Compiler) {
+    let _ = c.emit(.Bind, c.peek().at)
+}
+
+pub fn Compiler.watch(mut c: Compiler, names: [str]) fails { SyntaxError } {
+    let function = c.program.functions.len()
+    c.program.functions.push(Function { name: "<watch>", at: c.start, is_script: true })
+    c.context = Context { function }
+    for name in names {
+        let declaration = c.program.bindings.len()
+        c.program.bindings.push(Binding { name: name.clone(), at: c.start, role: .Let, declaration, function })
+        c.enter(declaration)
+    }
+    c.expression(0, 0)?
+    if !c.next_is(.End) { fail c.wrong(.TrailingInput) }
+}

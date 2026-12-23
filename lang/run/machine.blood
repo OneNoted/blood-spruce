@@ -1,0 +1,316 @@
+namespace spruce
+
+pub const STEP_LIMIT: u64 = 1_000_000
+priv const CALL_LIMIT: u64 = 256
+
+@derive(Copy)
+pub enum Slot { Direct(Value), Shared(Ref) }
+
+@derive(Copy)
+priv struct Repeat {
+    start: u64
+    end: u64
+    height: u64
+    slots: u64
+    over: Option<Value> = .None
+    next: u64 = 0
+}
+
+@derive(Copy)
+pub struct Frame {
+    pub function: u64
+    pub closure: Ref
+    pub base: u64 = 0
+    pub called_at: u64 = 0
+    priv height: u64 = 0
+    priv loops: u64 = 0
+}
+
+pub struct Machine {
+    pub pc: u64 = 0
+    pub steps: u64 = 0
+    pub limit: u64
+    pub output: str = ""
+    pub heap: Heap = Heap {}
+    pub frames: Vec<Frame>
+    pub locals: Vec<Slot> = []
+    priv stack: Vec<Value> = []
+    priv loops: Vec<Repeat> = []
+    priv constants: Vec<Value> = []
+    priv functions: u64 = 0
+}
+
+pub fn Machine.new(program: Program, limit: u64 = STEP_LIMIT) -> Machine {
+    let vm = Machine { limit, frames: [] }
+    vm.load(program)
+    vm.enter_script(0)
+    vm
+}
+
+pub fn Machine.load(mut vm: Machine, program: Program) {
+    for i in vm.constants.len()..program.texts.len() { vm.constants.push(vm.heap.add_text(program.texts[i].clone())) }
+    for i in vm.functions..program.functions.len() { vm.heap.add_label(program.functions[i].label()) }
+    vm.functions = program.functions.len()
+    let _ = vm.heap.take_steps()
+}
+
+pub fn Machine.add_input(mut vm: Machine, json: str) fails { Fault } {
+    vm.constants.push(vm.heap.parse_json(json)?)
+}
+
+pub fn Machine.enter_script(mut vm: Machine, function: u64) {
+    vm.frames.push(Frame { function, closure: vm.heap.add_closure(function, []) })
+}
+
+pub fn Machine.isolated(vm: Machine, program: Program, pc: u64, limit: u64, values: [Value]) -> Machine {
+    let scratch = Machine {
+        pc, limit, heap: vm.heap.clone(), frames: [], constants: vm.constants.clone(), functions: vm.functions,
+        locals: [.Direct(value) for value in values],
+    }
+    scratch.load(program)
+    scratch.enter_script(program.functions.len() - 1)
+    scratch
+}
+
+pub fn Machine.finished(vm: Machine, program: Program) -> bool { vm.pc == program.code.len() }
+
+pub fn Machine.result(vm: Machine) -> Value { vm.stack[vm.stack.len() - 1] }
+
+pub fn Machine.depth(vm: Machine) -> u64 { vm.frames.len() - 1 }
+
+pub fn Machine.run(mut vm: Machine, program: Program) fails { Crash } {
+    while !vm.finished(program) { vm.step(program)? }
+}
+
+pub fn Machine.step(mut vm: Machine, program: Program) fails { Crash } {
+    try {
+        if vm.steps >= vm.limit { fail Fault.StepLimit }
+        if vm.heap.wants_collection() { vm.heap.collect(vm.roots())? }
+        vm.steps += 1
+        vm.execute(program)?
+        vm.steps += vm.heap.take_steps()
+    } catch {
+        fault => fail Crash { at: program.code[vm.pc].at, fault, trace: vm.trace(program) },
+    }
+}
+
+pub fn Machine.trace(vm: Machine, program: Program) -> Vec<Site> {
+    let trace: Vec<Site> = []
+    let depth = vm.frames.len()
+    while depth > 1 {
+        depth -= 1
+        let frame = vm.frames[depth]
+        trace.push(Site { name: program.functions[frame.function].name.clone(), at: program.code[frame.called_at].at })
+    }
+    trace
+}
+
+priv fn Machine.roots(vm: Machine) -> Roots {
+    let roots = Roots { values: vm.stack.clone() }
+    roots.values.append_copy(vm.constants)
+    for slot in vm.locals {
+        match slot {
+            .Direct(value) => roots.values.push(value),
+            .Shared(cell) => roots.cells.push(cell),
+        }
+    }
+    for repeat in vm.loops { if repeat.over is .Some(value) { roots.values.push(value) } }
+    for frame in vm.frames { roots.values.push(.Closure(frame.closure)) }
+    roots
+}
+
+priv fn Machine.pop(mut vm: Machine) -> Value {
+    let top = vm.stack.len() - 1
+    let value = vm.stack[top]
+    vm.stack.truncate(top)
+    value
+}
+
+priv fn Machine.frame(vm: Machine) -> Frame { vm.frames[vm.frames.len() - 1] }
+
+pub fn Machine.take_output(mut vm: Machine) -> str { std.mem.take(mut vm.output) }
+
+pub fn Machine.function(vm: Machine) -> u64 { vm.frame().function }
+
+pub fn Machine.slot_value(vm: Machine, at: u64) -> Value {
+    match vm.locals[at] {
+        .Direct(value) => value,
+        .Shared(cell) => vm.heap.cell(cell),
+    }
+}
+
+priv fn Machine.captured(vm: Machine, index: u64) -> Ref {
+    vm.heap.closure(vm.frame().closure).captured[index]
+}
+
+priv fn Machine.execute(mut vm: Machine, program: Program) fails { Fault } {
+    match program.code[vm.pc].op {
+        .Constant(value) => vm.stack.push(value),
+        .Text(i) => vm.stack.push(vm.constants[i]),
+        .Function(id) => {
+            let captured: Vec<Ref> = []
+            for capture in program.functions[id].captures { captured.push(vm.share(capture.from)) }
+            vm.stack.push(.Closure(vm.heap.add_closure(id, move captured)))
+            return vm.jump(program.functions[id].end)
+        },
+        .Call(count) => return vm.call(program, count)?,
+        .Return => {
+            let value = vm.pop()
+            let frame = vm.frame()
+            vm.frames.truncate(vm.frames.len() - 1)
+            vm.stack.truncate(frame.height)
+            vm.loops.truncate(frame.loops)
+            vm.locals.truncate(frame.base)
+            vm.stack.push(value)
+            vm.pc = frame.called_at
+        },
+        .List(count) => {
+            let start = vm.stack.len() - count
+            let items = vm.stack.slice(start, vm.stack.len())
+            vm.stack.truncate(start)
+            vm.stack.push(vm.heap.add_list(move items)?)
+        },
+        .Dict(count) => vm.dictionary(count)?,
+        .Index => {
+            let index = vm.pop()
+            let value = vm.pop()
+            vm.stack.push(vm.heap.element(value, index)?)
+        },
+        .Slice { start, end } => {
+            let to: Option<Value> = if end { .Some(vm.pop()) } else { .None }
+            let from: Option<Value> = if start { .Some(vm.pop()) } else { .None }
+            let value = vm.pop()
+            vm.stack.push(vm.heap.slice(value, from, to)?)
+        },
+        .Print => {
+            let line = vm.heap.display(vm.pop())
+            vm.heap.touched += line.len()
+            if vm.output.len() + line.len() >= TEXT_LIMIT { fail .TooLarge("output") }
+            vm.output.push(line)
+            vm.output.push("\n")
+        },
+        .Discard => { let _ = vm.pop() },
+        .Bind => vm.locals.push(.Direct(vm.pop())),
+        .Release(slots) => vm.locals.truncate(vm.frame().base + slots),
+        .Load(.Local(slot)) => vm.stack.push(vm.slot_value(vm.frame().base + slot)),
+        .Load(.Captured(i)) => vm.stack.push(vm.heap.cell(vm.captured(i))),
+        .Store(.Local(slot)) => {
+            let value = vm.pop()
+            let at = vm.frame().base + slot
+            match vm.locals[at] {
+                .Direct(_) => { vm.locals[at] = .Direct(value) },
+                .Shared(cell) => vm.heap.set_cell(cell, value),
+            }
+        },
+        .Store(.Captured(i)) => vm.heap.set_cell(vm.captured(i), vm.pop()),
+        .Negate => vm.stack.push(.Integer(vm.pop().integer()?.checked_neg() ?? { fail .Overflow })),
+        .Not => vm.stack.push(.Flag(!vm.pop().flag()?)),
+        .CheckFlag => vm.stack.push(.Flag(vm.pop().flag()?)),
+        .And(target) => if !vm.pop().flag()? { return vm.short_circuit(false, target) },
+        .Or(target) => if vm.pop().flag()? { return vm.short_circuit(true, target) },
+        .Unless(target) => if !vm.pop().flag()? { return vm.jump(target) },
+        .Jump(target) => return vm.jump(target),
+        .Loop { start, end } => vm.loops.push(Repeat { start, end, height: vm.stack.len(), slots: vm.locals.len() }),
+        .For(end) => {
+            let over = vm.pop()
+            let _ = vm.heap.length(over)?
+            return vm.repeat(Repeat {
+                start: vm.pc + 1, end, height: vm.stack.len(), slots: vm.locals.len(), over: .Some(over),
+            })
+        },
+        .Continue => return vm.repeat(vm.unwind()),
+        .Break => return vm.jump(vm.unwind().end),
+        .Binary(operator) => {
+            let right = vm.pop()
+            let left = vm.pop()
+            vm.stack.push(vm.heap.binary(operator, left, right)?)
+        },
+    }
+    vm.pc += 1
+}
+
+priv fn Machine.jump(mut vm: Machine, target: u64) { vm.pc = target }
+
+priv fn Machine.short_circuit(mut vm: Machine, on: bool, target: u64) {
+    vm.stack.push(.Flag(on))
+    vm.pc = target
+}
+
+priv fn Machine.unwind(mut vm: Machine) -> Repeat {
+    let top = vm.loops.len() - 1
+    let repeat = vm.loops[top]
+    vm.loops.truncate(top)
+    vm.stack.truncate(repeat.height)
+    vm.locals.truncate(repeat.slots)
+    repeat
+}
+
+priv fn Machine.repeat(mut vm: Machine, repeat: Repeat) {
+    vm.pc = repeat.start
+    let .Some(over) = repeat.over else { return }
+    let .Some((item, next)) = vm.heap.next_item(over, repeat.next) else {
+        vm.pc = repeat.end
+        return
+    }
+    vm.locals.push(.Direct(item))
+    vm.loops.push(Repeat { next, ..repeat })
+}
+
+priv fn Machine.share(mut vm: Machine, from: Place) -> Ref {
+    match from {
+        .Captured(i) => vm.captured(i),
+        .Local(slot) => {
+            let at = vm.frame().base + slot
+            match vm.locals[at] {
+                .Shared(cell) => cell,
+                .Direct(value) => {
+                    let cell = vm.heap.add_cell(value)
+                    vm.locals[at] = .Shared(cell)
+                    cell
+                },
+            }
+        },
+    }
+}
+
+priv fn Machine.dictionary(mut vm: Machine, count: u64) fails { Fault } {
+    let start = vm.stack.len() - count * 2
+    let fields: Vec<Field> = []
+    for i in 0..count {
+        let .Text(key) = vm.stack[start + i * 2] else { fail .Expected("text") }
+        fields.push(Field { key, value: vm.stack[start + i * 2 + 1] })
+    }
+    vm.stack.truncate(start)
+    vm.heap.sort_fields(mut fields)?
+    vm.stack.push(vm.heap.add_dict(move fields)?)
+}
+
+priv fn Machine.call(mut vm: Machine, program: Program, count: u64) fails { Fault } {
+    let height = vm.stack.len() - count - 1
+    let callee = vm.stack[height]
+    match callee {
+        .Builtin(builtin) => {
+            let result = vm.heap.invoke(builtin, vm.stack[height + 1..])?
+            vm.stack.truncate(height)
+            vm.stack.push(result)
+            vm.pc += 1
+        },
+        .Closure(closure) => {
+            let function = vm.heap.closure(closure).function
+            let arity = program.functions[function].parameters.len()
+            if arity != count {
+                let name = program.functions[function].name.clone()
+                fail .Arity { name, fewest: arity, most: arity, given: count }
+            }
+            if vm.depth() == CALL_LIMIT { fail .CallLimit }
+            vm.frames.push(Frame {
+                function, closure, base: vm.locals.len(), called_at: vm.pc, height,
+                loops: vm.loops.len(),
+            })
+            for i in height..vm.stack.len() { vm.locals.push(.Direct(vm.stack[i])) }
+            vm.stack.truncate(height)
+            vm.pc = program.functions[function].entry
+        },
+        _ => fail .Expected("a function"),
+    }
+}

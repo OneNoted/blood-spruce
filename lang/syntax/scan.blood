@@ -1,0 +1,155 @@
+namespace spruce
+
+@derive(Copy, Eq)
+pub enum Token.Kind {
+    Name, Number, Text(u64), End, Cursor
+    Import, As, Dict, True, False, Nil, Fn, Return, Let, Var
+    If, Else, Print, While, For, In, Break, Continue
+    OpenParen, CloseParen, OpenBrace, CloseBrace, OpenBracket, CloseBracket
+    Comma, Semicolon, Colon, Assign
+    Equal, Different, AtMost, AtLeast, Less, Greater
+    Plus, Minus, Star, Slash, Percent, And, Or, Not
+}
+
+@derive(Copy)
+pub struct Token {
+    pub kind: Token.Kind
+    pub at: u64
+    pub end: u64
+}
+
+priv struct Spelling { text: str, kind: Token.Kind }
+
+priv const KEYWORDS: [Spelling; 18] = [
+    Spelling { text: "import", kind: .Import }, Spelling { text: "as", kind: .As },
+    Spelling { text: "dict", kind: .Dict }, Spelling { text: "true", kind: .True },
+    Spelling { text: "false", kind: .False }, Spelling { text: "nil", kind: .Nil },
+    Spelling { text: "fn", kind: .Fn }, Spelling { text: "return", kind: .Return },
+    Spelling { text: "let", kind: .Let }, Spelling { text: "var", kind: .Var },
+    Spelling { text: "if", kind: .If }, Spelling { text: "else", kind: .Else },
+    Spelling { text: "print", kind: .Print }, Spelling { text: "while", kind: .While },
+    Spelling { text: "for", kind: .For }, Spelling { text: "in", kind: .In },
+    Spelling { text: "break", kind: .Break }, Spelling { text: "continue", kind: .Continue },
+]
+
+priv const SYMBOLS: [Spelling; 24] = [
+    Spelling { text: "==", kind: .Equal }, Spelling { text: "!=", kind: .Different },
+    Spelling { text: "<=", kind: .AtMost }, Spelling { text: ">=", kind: .AtLeast },
+    Spelling { text: "&&", kind: .And }, Spelling { text: "||", kind: .Or },
+    Spelling { text: "(", kind: .OpenParen }, Spelling { text: ")", kind: .CloseParen },
+    Spelling { text: "{", kind: .OpenBrace }, Spelling { text: "}", kind: .CloseBrace },
+    Spelling { text: "[", kind: .OpenBracket }, Spelling { text: "]", kind: .CloseBracket },
+    Spelling { text: ",", kind: .Comma }, Spelling { text: ";", kind: .Semicolon },
+    Spelling { text: ":", kind: .Colon }, Spelling { text: "=", kind: .Assign },
+    Spelling { text: "<", kind: .Less }, Spelling { text: ">", kind: .Greater },
+    Spelling { text: "+", kind: .Plus }, Spelling { text: "-", kind: .Minus },
+    Spelling { text: "*", kind: .Star }, Spelling { text: "/", kind: .Slash },
+    Spelling { text: "%", kind: .Percent }, Spelling { text: "!", kind: .Not },
+]
+
+pub fn Token.Kind.describe(kind: Token.Kind) -> str {
+    for spelling in KEYWORDS { if spelling.kind == kind { return "'${spelling.text}'" } }
+    for spelling in SYMBOLS { if spelling.kind == kind { return "'${spelling.text}'" } }
+    match kind {
+        .Name => "a name",
+        .Number => "a number",
+        .Text(_) => "a string",
+        _ => "the end",
+    }
+}
+
+pub fn Token.Kind.group(kind: Token.Kind) -> str {
+    for spelling in KEYWORDS { if spelling.kind == kind { return "keyword" } }
+    match kind {
+        .Name => "name",
+        .Number => "number",
+        .Text(_) => "text",
+        .End => "end",
+        _ => "symbol",
+    }
+}
+
+pub struct Scanned {
+    pub tokens: Vec<Token> = []
+    pub texts: Vec<str> = []
+}
+
+priv const TOKEN_LIMIT: u64 = 65_535
+
+pub fn scan(source: Source) -> Scanned fails { SyntaxError } {
+    let text = source.text
+    if text.len() > TEXT_LIMIT { fail SyntaxError { at: source.start, mistake: .SourceTooLong } }
+    let out = Scanned {}
+    let at: u64 = 0
+    while at < text.len() {
+        let start = at
+        let c = text.byte(at)
+        if std.text.is_ascii_space(c) { at += 1; continue }
+        if c == '#' { at = line_end(text, at); continue }
+        let kind = try { scan_token(text, mut at, mut out.texts)? } catch {
+            Mistake.UnknownEscape => fail SyntaxError { at: source.start + at, mistake: .UnknownEscape },
+            mistake => fail SyntaxError { at: source.start + start, mistake },
+        }
+        if out.tokens.len() == TOKEN_LIMIT { fail SyntaxError { at: source.start + start, mistake: .TooManyTokens } }
+        out.tokens.push(Token { kind, at: source.start + start, end: source.start + at })
+    }
+    out.tokens.push(Token { kind: .End, at: source.start + at, end: source.start + at })
+    out
+}
+
+priv fn scan_token(text: str, mut at: u64, mut texts: Vec<str>) -> Token.Kind fails { Mistake } {
+    let start = at
+    let c = text.byte(at)
+    if c == '"' {
+        texts.push(scan_text(text, mut at)?)
+        return .Text(texts.len() - 1)
+    }
+    if std.text.is_ascii_digit(c) {
+        at = text.skip_bytes(at, { b => std.text.is_ascii_digit(b) })
+        return .Number
+    }
+    if in_word(c) {
+        at = word_end(text, at)
+        let word: view str = text[start..at]
+        for keyword in KEYWORDS { if keyword.text == word { return keyword.kind } }
+        return .Name
+    }
+    for symbol in SYMBOLS {
+        if text.matches_at(at, symbol.text) {
+            at += symbol.text.len()
+            return symbol.kind
+        }
+    }
+    if c == '&' || c == '|' { fail .SingleLogical }
+    fail .UnexpectedCharacter
+}
+
+pub fn in_word(c: u8) -> bool { c == '_' || std.text.is_ascii_alnum(c) }
+
+pub fn word_end(text: str, at: u64) -> u64 { text.skip_bytes(at, { c => in_word(c) }) }
+
+priv fn scan_text(text: str, mut at: u64) -> str fails { Mistake } {
+    let value = ""
+    at += 1
+    loop {
+        let start = at
+        at = text.skip_bytes(at, { c => c != '"' && c != '\\' && c != '\n' && c != '\r' })
+        value.push(text[start..at])
+        if at == text.len() { fail .UnterminatedText }
+        let c = text.byte(at)
+        if c == '"' {
+            at += 1
+            return value
+        }
+        if c != '\\' || at + 1 == text.len() { fail .UnterminatedText }
+        value.push(match text.byte(at + 1) {
+            'n' => "\n",
+            'r' => "\r",
+            't' => "\t",
+            '"' => "\"",
+            '\\' => "\\",
+            _ => fail .UnknownEscape,
+        })
+        at += 2
+    }
+}

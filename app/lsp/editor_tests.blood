@@ -1,0 +1,192 @@
+namespace spruce.app
+
+fn send(mut e: Editor, method: str, params: str, id: str = "") -> str {
+    let numbered = if id.is_empty() { "" } else { "\"id\":$id," }
+    std.text.join(e.receive("{\"jsonrpc\":\"2.0\",$numbered\"method\":\"$method\",\"params\":$params}"), "\n")
+}
+
+fn ask(mut e: Editor, method: str, params: str) -> str {
+    let reply = send(mut e, "textDocument/$method", params, "21")
+    let body = reply.strip_prefix("{\"jsonrpc\":\"2.0\",\"result\":") ?? { return reply }
+    body.strip_suffix(",\"id\":21}") ?? body
+}
+
+fn running() -> Editor {
+    let e = Editor.new()
+    let _ = send(mut e, "initialize", "{\"capabilities\":{}}", "0")
+    e
+}
+
+const SCRIPT: str = "untitled:script"
+
+fn open_text(mut e: Editor, text: str, uri: str = SCRIPT) -> str {
+    send(mut e, "textDocument/didOpen", "{\"textDocument\":{\"uri\":\"$uri\",\"languageId\":\"spruce\",\"version\":1,\"text\":${std.json.encode(text)}}}")
+}
+
+fn change_text(mut e: Editor, text: str, version: i64) -> str {
+    send(mut e, "textDocument/didChange", "{\"textDocument\":{\"uri\":\"$SCRIPT\",\"version\":$version},\"contentChanges\":[{\"text\":${std.json.encode(text)}}]}")
+}
+
+fn close(mut e: Editor, uri: str = SCRIPT) -> str {
+    send(mut e, "textDocument/didClose", "{\"textDocument\":{\"uri\":\"$uri\"}}")
+}
+
+fn ask_at(mut e: Editor, method: str, column: u64, more: str = "", uri: str = SCRIPT) -> str {
+    ask(mut e, method, "{\"textDocument\":{\"uri\":\"$uri\"},\"position\":{\"line\":0,\"character\":$column}$more}")
+}
+
+fn span(from: u64, to: u64, line: u64 = 0) -> str {
+    "{\"start\":{\"line\":$line,\"character\":$from},\"end\":{\"line\":$line,\"character\":$to}}"
+}
+
+fn found(from: u64, to: u64, uri: str = SCRIPT) -> str { "{\"uri\":\"$uri\",\"range\":${span(from, to)}}" }
+
+test "initialization and shutdown are ordered and request ids round trip" {
+    let e = Editor.new()
+    assert send(mut e, "ping", "{}", "0").contains("-32002")
+    let hello = send(mut e, "initialize", "{}", "\"λ:2\"")
+    assert hello.contains("\"id\":\"λ:2\"") && hello.contains("\"positionEncoding\":\"utf-16\"")
+    assert hello.contains("\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]}")
+    assert send(mut e, "initialized", "{}") == ""
+    assert send(mut e, "initialize", "{}", "1").contains("-32600")
+    assert send(mut e, "a/missingMethod", "{}", "-5").contains("-32601")
+    assert send(mut e, "shutdown", "{}", "3") == "{\"jsonrpc\":\"2.0\",\"result\":null,\"id\":3}"
+    assert send(mut e, "shutdown", "{}", "4").contains("-32600")
+    assert send(mut e, "exit", "{}") == "" && e.exit_status() == .Some(0)
+}
+
+test "malformed messages do not disturb the next request" {
+    let e = running()
+    assert e.receive("{")[0].contains("-32700")
+    for bad in ["null", "[]", "{}", "{\"jsonrpc\":\"1\",\"method\":\"exit\"}"] { assert e.receive(bad)[0].contains("-32600") }
+    for id in ["{}", "false", "2.5"] { assert send(mut e, "shutdown", "{}", id).contains("-32600") }
+    assert send(mut e, "unknown", "{}") == "" && e.exit_status() == .None
+    let _ = send(mut e, "exit", "{}")
+    assert e.exit_status() == .Some(1)
+}
+
+test "a problem is published at its UTF-16 range and cleared by the next good version" {
+    let e = running()
+    let published = open_text(mut e, "# 🚌\r\n\"🐾\"; missing")
+    assert published.contains("textDocument/publishDiagnostics") && published.contains("unknown name 'missing'")
+    assert published.contains("\"range\":${span(6, 13, 1)}")
+    assert change_text(mut e, "let x=2; x/0", 3).contains("\"version\":3,\"diagnostics\":[]")
+    assert change_text(mut e, "bad", 2) == ""
+    assert change_text(mut e, "\"π", 4).contains("\"range\":${span(0, 1)}")
+    assert close(mut e).contains("\"diagnostics\":[]")
+    assert change_text(mut e, "42", 5) == ""
+    assert ask_at(mut e, "hover", 0).contains("-32602")
+}
+
+test "documents share a budget and closing one returns its room" {
+    let desk = Desk { open_limit: 2, byte_limit: 13 }
+    let e = Editor { server: jsonrpc.Server.new(desk) }
+    let _ = send(mut e, "initialize", "{}", "0")
+    assert open_text(mut e, "let x=2; x").contains("\"diagnostics\":[]")
+    assert open_text(mut e, "true", "b").contains("too large together")
+    assert open_text(mut e, "2", "c").contains("too many open documents")
+    let _ = close(mut e)
+    assert open_text(mut e, "true", "b").contains("\"diagnostics\":[]")
+    assert open_text(mut e, "2", "c").contains("\"diagnostics\":[]")
+}
+
+test "definition, references and highlights follow captures and ignore an inner x" {
+    let e = running()
+    let _ = open_text(mut e, "var x=0; {let x=2; x}; x=x+1; x")
+    assert ask_at(mut e, "definition", 23) == found(4, 5)
+    let reads: Vec<str> = [found(24, 25), found(26, 27), found(31, 32)]
+    assert ask_at(mut e, "references", 4) == "[${std.text.join(reads, ",")}]"
+    assert ask_at(mut e, "references", 4, ",\"context\":{\"includeDeclaration\":true}") == "[${found(4, 5)},${std.text.join(reads, ",")}]"
+    let marks: Vec<str> = [
+        "{\"range\":${span(4, 5)},\"kind\":3}", "{\"range\":${span(24, 25)},\"kind\":3}",
+        "{\"range\":${span(26, 27)},\"kind\":2}", "{\"range\":${span(31, 32)},\"kind\":2}",
+    ]
+    assert ask_at(mut e, "documentHighlight", 4) == "[${std.text.join(marks, ",")}]"
+}
+
+test "a position inside a surrogate pair is invalid, one on whitespace finds nothing" {
+    let e = running()
+    let _ = open_text(mut e, "\"🐾\"; len([])")
+    assert ask_at(mut e, "definition", 2).contains("-32602")
+    assert ask_at(mut e, "definition", 5) == "null"
+    assert ask_at(mut e, "definition", 6) == "null"
+    assert ask_at(mut e, "references", 6) == "[${found(6, 9)}]"
+    assert ask_at(mut e, "hover", 6).contains("builtin len (1 argument)")
+}
+
+test "rename returns edits against the open version and explains a refusal" {
+    let e = running()
+    let _ = open_text(mut e, "import fee; fee(2)")
+    assert ask_at(mut e, "prepareRename", 12) == span(12, 15)
+    let edits = "{\"range\":${span(7, 10)},\"newText\":\"fee as fare\"},{\"range\":${span(12, 15)},\"newText\":\"fare\"}"
+    assert ask_at(mut e, "rename", 12, ",\"newName\":\"fare\"") == "{\"changes\":{\"$SCRIPT\":[$edits]}}"
+    let _ = change_text(mut e, "let x=2; len([x])", 2)
+    let collision = ask_at(mut e, "rename", 4, ",\"newName\":\"len\"")
+    assert collision.contains("-32803") && collision.contains("capture")
+    assert ask_at(mut e, "rename", 4).contains("-32602")
+    assert ask_at(mut e, "prepareRename", 9) == "null"
+    assert ask_at(mut e, "rename", 9, ",\"newName\":\"n\"").contains("cannot rename a builtin")
+}
+
+test "document symbols list each declaration once" {
+    let e = running()
+    let _ = open_text(mut e, "import tide; let t=1; fn f(n){n+t} f(len(tide))")
+    let symbols = ask(mut e, "documentSymbol", "{\"textDocument\":{\"uri\":\"$SCRIPT\"}}")
+    assert symbols == "[{\"name\":\"tide\",\"kind\":2,\"location\":${found(7, 11)}},{\"name\":\"t\",\"kind\":14,\"location\":${found(17, 18)}},{\"name\":\"f\",\"kind\":12,\"location\":${found(25, 26)}}]"
+}
+
+test "completion and signature help answer in a script that does not compile yet" {
+    let e = running()
+    let _ = open_text(mut e, "fn fare(x,n){x*n} farxxx")
+    assert ask_at(mut e, "completion", 21) == "[{\"label\":\"fare\",\"kind\":3,\"detail\":\"fn fare(x, n)\",\"textEdit\":{\"range\":${span(18, 24)},\"newText\":\"fare\"}}]"
+    let _ = change_text(mut e, "fn fare(day,n){day*n} fare(len([1,2]), ", 2)
+    assert ask_at(mut e, "signatureHelp", 39) == "{\"signatures\":[{\"label\":\"fare(day, n)\",\"parameters\":[{\"label\":\"day\"},{\"label\":\"n\"}]}],\"activeSignature\":0,\"activeParameter\":1}"
+    let _ = change_text(mut e, "let rate=3; rate(", 3)
+    assert ask_at(mut e, "signatureHelp", 17) == "null"
+    assert ask_at(mut e, "completion", 17).contains("\"label\":\"nil\"")
+}
+
+fn fixes(text: str, from: u64, to: u64, only: str) -> str {
+    let e = running()
+    let _ = open_text(mut e, text)
+    ask(mut e, "codeAction", "{\"textDocument\":{\"uri\":\"$SCRIPT\"},\"range\":${span(from, to)},\"context\":{\"diagnostics\":[]$only}}")
+}
+
+test "a correction is offered only at the unknown word" {
+    let text = "let fare=2; frae"
+    let fix = fixes(text, 13, 13, ",\"only\":[\"quickfix\"]")
+    assert fix == "[{\"title\":\"Change 'frae' to 'fare'\",\"kind\":\"quickfix\",\"isPreferred\":true,\"edit\":{\"changes\":{\"$SCRIPT\":[{\"range\":${span(12, 16)},\"newText\":\"fare\"}]}}}]"
+    assert fixes(text, 13, 13, "") == fix
+    assert fixes(text, 0, 11, "") == "[]" && fixes(text, 16, 16, "") == "[]"
+    assert fixes(text, 12, 16, ",\"only\":[\"refactor\"]") == "[]"
+    assert fixes(text, 14, 12, "").contains("-32602")
+    let two = fixes("let cat=1; let car=2; can", 22, 25, "")
+    assert two.contains("'cat'") && two.contains("'car'") && !two.contains("\"isPreferred\":true")
+}
+
+const MAIN: str = "file:///route%20one/main.spr"
+const FARE: str = "file:///route%20one/fare.spr"
+
+fn links(mut e: Editor) -> str { ask(mut e, "documentLink", "{\"textDocument\":{\"uri\":\"$MAIN\"}}") }
+
+test "imports lead to a sibling only while it is open" {
+    let e = running()
+    let _ = open_text(mut e, "import fare; fare(2)", MAIN)
+    let _ = open_text(mut e, "2", "file:///different/fare.spr")
+    assert links(mut e) == "[]" && ask_at(mut e, "definition", 14, "", MAIN) == found(7, 11, MAIN)
+    let _ = open_text(mut e, "# price\nfn price(n){n*2}; price", FARE)
+    assert links(mut e) == "[{\"range\":${span(7, 11)},\"target\":\"$FARE\"}]"
+    for column in [7u64, 15] { assert ask_at(mut e, "definition", column, "", MAIN) == found(0, 0, FARE) }
+    let _ = close(mut e, FARE)
+    assert links(mut e) == "[]"
+}
+
+test "a module name, its alias and a shadowing local have different definitions" {
+    let e = running()
+    let _ = open_text(mut e, "1", FARE)
+    let _ = open_text(mut e, "import fare as pay; pay(2)", MAIN)
+    assert ask_at(mut e, "definition", 10, "", MAIN) == found(0, 0, FARE)
+    assert ask_at(mut e, "definition", 21, "", MAIN) == found(15, 18, MAIN)
+    let _ = open_text(mut e, "import fare; {let fare=2; fare}", MAIN)
+    assert ask_at(mut e, "definition", 27, "", MAIN) == found(18, 22, MAIN)
+}

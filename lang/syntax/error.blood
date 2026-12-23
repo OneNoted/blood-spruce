@@ -1,0 +1,64 @@
+namespace spruce
+
+pub enum Mistake {
+    SourceTooLong
+    TooManyTokens
+    UnexpectedCharacter
+    SingleLogical
+    UnknownEscape
+    UnterminatedText
+    IntegerRange
+    TooDeep
+    TooManyNames
+    TooManyArguments
+    Expected(str)
+    TrailingInput
+    UnknownName { name: str, writing: bool }
+    NameTaken(str)
+    ReadOnly(str)
+    ReturnOutsideFunction
+    LoopControlOutsideLoop
+    LateImport
+    ImportCycle(Vec<str>)
+    MissingModule(str)
+    TooManyModules
+    ProjectTooLong
+    Cursor
+}
+
+pub struct SyntaxError {
+    pub at: u64
+    pub mistake: Mistake
+}
+
+pub fn SyntaxError.problem(e: SyntaxError) -> Problem {
+    Problem { at: e.at, message: e.mistake.message() }
+}
+
+pub fn Mistake.message(m: Mistake) -> str {
+    match m {
+        .SourceTooLong => "source exceeds 1 MiB",
+        .TooManyTokens => "too many tokens",
+        .UnexpectedCharacter => "unexpected character",
+        .SingleLogical => "use && or || for a logical operation",
+        .UnknownEscape => "unknown string escape",
+        .UnterminatedText => "unterminated string",
+        .IntegerRange => "integer literal out of range",
+        .TooDeep => "nested too deeply",
+        .TooManyNames => "too many local bindings",
+        .TooManyArguments => "more than $ARGUMENT_LIMIT arguments",
+        .Expected(what) => "expected $what",
+        .TrailingInput => "unexpected input after expression",
+        .UnknownName { name, .. } => "unknown name '$name'",
+        .NameTaken(name) => "name '$name' already in use",
+        .ReadOnly(name) => "cannot assign to '$name', only a var can change",
+        .ReturnOutsideFunction => "return outside a function",
+        .LoopControlOutsideLoop => "break and continue belong inside a loop",
+        .LateImport => "imports must precede the module body",
+        .ImportCycle(names) => "import cycle: ${std.text.join(names, " -> ")}",
+        .MissingModule(name) => "missing module $name.spr",
+        .TooManyModules => "project exceeds $MODULE_LIMIT modules",
+        .ProjectTooLong => "project source exceeds 1 MiB",
+        .Cursor => "cursor",
+    }
+}

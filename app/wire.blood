@@ -1,0 +1,80 @@
+namespace spruce.app
+
+priv const HEADER_LIMIT: u64 = 8192
+priv const BODY_LIMIT: u64 = 8_388_608
+
+@derive(Copy, Eq)
+pub enum WireError { Header, Length, TooLong, NotText, Cut }
+
+pub fn WireError.message(e: WireError) -> str {
+    match e {
+        .Header => "invalid header",
+        .Length => "invalid Content-Length",
+        .TooLong => "message exceeds 8 MiB",
+        .NotText => "invalid UTF-8 in a message",
+        .Cut => "the input ended inside a message",
+    }
+}
+
+pub struct Wire { priv pending: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+pub fn Wire.next(mut w: Wire) -> Option<str> fails { WireError } {
+    let end = std.bytes.find(w.pending, 0, w.pending.len(), b"\r\n\r\n")
+    if end > HEADER_LIMIT { fail .Header }
+    if end == w.pending.len() { return .None }
+    let header = w.pending.to_str_range(0, end) ?? { fail .Header }
+    let body = end + 4
+    let length = body_length(header)?
+    if w.pending.len() - body < length { return .None }
+    let message = w.pending.to_str_range(body, body + length) ?? { fail .NotText }
+    w.pending.consume(body + length)
+    .Some(message)
+}
+
+priv fn body_length(header: str) -> u64 fails { WireError } {
+    let found: Option<u64> = .None
+    for line in header.split("\r\n") {
+        let field = line.split_once(":") ?? { fail .Header }
+        if field.before.is_empty() { fail .Header }
+        if !field.before.eq_ignore_ascii_case("content-length") { continue }
+        if found.is_some() { fail .Length }
+        let digits = field.after.trim()
+        if digits.starts_with("+") { fail .Length }
+        found = .Some(std.num.parse_u64(digits) ?? { fail .Length })
+    }
+    let length = found ?? { fail .Length }
+    if length > BODY_LIMIT { fail .TooLong }
+    length
+}
+
+pub fn framed(message: str) -> str { "Content-Length: ${message.len()}\r\n\r\n$message" }
+
+pub fn receive(mut wire: Wire) -> Option<str> needs { std.sys.Stdio } fails { Failure, std.sys.IoError } {
+    loop {
+        let message = try { wire.next()? } catch { e => fail Failure { message: e.message() } }
+        if message.is_some() { return message }
+        if std.sys.Stdio.read_in(mut wire.pending)? == 0 {
+            if !wire.pending.is_empty() { fail Failure { message: WireError.Cut.message() } }
+            return .None
+        }
+    }
+}
+
+pub fn serve_editor() -> u8 needs { std.sys.Stdio } fails { Failure, std.sys.IoError } {
+    let wire = Wire {}
+    let editor = Editor.new()
+    while receive(mut wire)? is .Some(message) {
+        for reply in editor.receive(message) { say(framed(reply))? }
+        if editor.exit_status() is .Some(status) { return status }
+    }
+    1
+}
+
+pub fn serve_debugger() -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { Failure, std.sys.IoError } {
+    let wire = Wire {}
+    let adapter = Adapter.new()
+    while adapter.stage != .Closed && receive(mut wire)? is .Some(message) {
+        for reply in adapter.receive(message) { say(framed(reply))? }
+    }
+    0
+}

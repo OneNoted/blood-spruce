@@ -1,0 +1,13 @@
+namespace spruce
+
+pub fn Program.filter(move program: Program, json: str, limit: u64) -> str fails { Fault, Crash } {
+    let last = program.code[program.code.len() - 1]
+    let input = program.texts.len()
+    program.code.push(Instruction { op: .Text(input), ..last })
+    program.code.push(Instruction { op: .Call(1), ..last })
+    let vm = Machine.new(program, limit)
+    vm.add_input(json)?
+    vm.run(program)?
+    if !vm.output.is_empty() { fail Crash { at: last.at, fault: .PrintingFilter } }
+    vm.heap.to_json(vm.result()) ?? { fail Crash { at: last.at, fault: .FunctionInJson } }
+}

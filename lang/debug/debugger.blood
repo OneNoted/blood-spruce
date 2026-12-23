@@ -1,0 +1,200 @@
+namespace spruce
+
+priv const WATCH_STEPS: u64 = 10_000
+
+@derive(Copy, Eq)
+pub enum Motion { Into, Over, Out, Continue }
+
+pub enum Halt { Entry, Step, Breakpoint, Exit, Fault(Crash) }
+
+pub struct Debugger {
+    pub program: Program
+    pub vm: Machine
+    pub halt: Halt = .Entry
+    priv breakpoints: Set<u64> = Set.new()
+}
+
+pub struct StackFrame {
+    pub name: str
+    pub at: u64
+    priv frame: Frame
+    priv pc: u64
+    priv end: u64
+}
+
+pub struct Variable {
+    pub name: str
+    pub value: Value
+    pub captured: bool
+}
+
+pub fn Debugger.new(move program: Program, limit: u64 = STEP_LIMIT) -> Debugger {
+    let vm = Machine.new(program, limit)
+    let d = Debugger { program, vm }
+    d.start()
+    d
+}
+
+priv fn Debugger.start(mut d: Debugger) {
+    d.halt = .Entry
+    if d.at_statement() { return }
+    d.advance(.Into)
+    if d.halt is .Step { d.halt = .Entry }
+}
+
+priv fn Debugger.at_statement(d: Debugger) -> bool {
+    !d.vm.finished(d.program) && d.program.code[d.vm.pc].statement.is_some()
+}
+
+pub fn Debugger.ended(d: Debugger) -> bool { d.halt is .Exit | .Fault(_) }
+
+pub fn Debugger.advance(mut d: Debugger, motion: Motion) {
+    if d.ended() { return }
+    d.halt = try { d.run(motion)? } catch { crash => .Fault(crash) }
+}
+
+priv fn Debugger.run(mut d: Debugger, motion: Motion) -> Halt fails { Crash } {
+    let depth = d.vm.depth()
+    while !d.vm.finished(d.program) {
+        d.vm.step(d.program)?
+        if !d.at_statement() { continue }
+        if d.breakpoints.contains(d.vm.pc) { return .Breakpoint }
+        let arrived = match motion {
+            .Into => true,
+            .Over => d.vm.depth() <= depth,
+            .Out => d.vm.depth() < depth,
+            .Continue => false,
+        }
+        if arrived { return .Step }
+    }
+    .Exit
+}
+
+pub fn Debugger.arrive_at_breakpoint(mut d: Debugger) -> bool {
+    if !d.breakpoints.contains(d.vm.pc) { return false }
+    d.halt = .Breakpoint
+    true
+}
+
+pub fn Debugger.rewind(mut d: Debugger, to_breakpoint: bool) -> bool {
+    let now = d.vm.steps
+    d.vm = Machine.new(d.program, d.vm.limit)
+    d.start()
+    let entry = d.vm.steps
+    let target = entry
+    while d.vm.steps < now && !d.ended() {
+        if !to_breakpoint || d.breakpoints.contains(d.vm.pc) { target = d.vm.steps }
+        d.advance(.Into)
+    }
+    d.vm = Machine.new(d.program, d.vm.limit)
+    d.start()
+    while d.vm.steps < target { d.advance(.Into) }
+    if target > entry { d.halt = if d.breakpoints.contains(d.vm.pc) { .Breakpoint } else { .Step } }
+    now > entry
+}
+
+pub fn Debugger.at(d: Debugger) -> u64 {
+    match d.halt {
+        .Fault(crash) => crash.at,
+        .Exit => 0,
+        _ => d.program.code[d.vm.pc].statement ?? 0,
+    }
+}
+
+@derive(Copy)
+pub struct Stop {
+    pub pc: u64
+    pub at: u64
+    pub place: Position
+}
+
+pub fn Debugger.stops(d: Debugger, source: Source) -> Vec<Stop> {
+    let stops: Vec<Stop> = []
+    for pc in 0..d.program.code.len() {
+        let .Some(at) = d.program.code[pc].statement else { continue }
+        if at < source.start || at - source.start >= source.text.len() { continue }
+        stops.push(Stop { pc, at, place: source.position(at - source.start) })
+    }
+    stops
+}
+
+pub fn Debugger.stop_at(d: Debugger, source: Source, wanted: Position) -> Option<Stop> {
+    for stop in d.stops(source) {
+        if stop.place.line == wanted.line && stop.place.column >= wanted.column { return .Some(stop) }
+    }
+    .None
+}
+
+pub fn Debugger.set_breakpoint(mut d: Debugger, pc: u64, enabled: bool) {
+    let _ = if enabled { d.breakpoints.insert(pc) } else { d.breakpoints.remove(pc) }
+}
+
+pub fn Debugger.clear_breakpoints(mut d: Debugger, source: Source) {
+    for stop in d.stops(source) { d.set_breakpoint(stop.pc, false) }
+}
+
+pub fn Debugger.frame(d: Debugger, index: u64) -> Option<StackFrame> {
+    if d.halt is .Exit || index > d.vm.depth() { return .None }
+    let position = d.vm.depth() - index
+    let frame = d.vm.frames[position]
+    let name = d.program.functions[frame.function].name.clone()
+    if index == 0 {
+        return .Some(StackFrame { name, at: d.at(), frame, pc: d.vm.pc, end: d.vm.locals.len() })
+    }
+    let inner = d.vm.frames[position + 1]
+    let at = d.program.code[inner.called_at].at
+    .Some(StackFrame { name, at, frame, pc: inner.called_at, end: inner.base })
+}
+
+pub fn Debugger.stack(d: Debugger) -> Vec<StackFrame> {
+    let frames: Vec<StackFrame> = []
+    while d.frame(frames.len()) is .Some(frame) { frames.push(frame) }
+    frames
+}
+
+pub fn Debugger.variables(d: Debugger, index: u64) -> Vec<Variable> {
+    let variables: Vec<Variable> = []
+    let .Some(selected) = d.frame(index) else { return variables }
+    let function = selected.frame.function
+    let next = d.program.code[selected.pc].scope
+    while next is .Some(id) {
+        let binding = d.program.bindings[id]
+        next = binding.outer
+        if variables.any({ v => v.name == binding.name }) { continue }
+        if d.read(selected, id) is .Some(value) {
+            variables.push(Variable { name: binding.name.clone(), value, captured: binding.function != function })
+        }
+    }
+    variables
+}
+
+priv fn Debugger.read(d: Debugger, selected: StackFrame, id: u64) -> Option<Value> {
+    let frame = selected.frame
+    let binding = d.program.bindings[id]
+    if binding.function != frame.function {
+        let captures = d.program.functions[frame.function].captures
+        let i = captures.find_index({ capture => capture.binding == id }) ?? { return .None }
+        return .Some(d.vm.heap.cell(d.vm.heap.closure(frame.closure).captured[i]))
+    }
+    if frame.base + binding.slot >= selected.end { return .None }
+    .Some(d.vm.slot_value(frame.base + binding.slot))
+}
+
+pub fn Debugger.watch(mut d: Debugger, index: u64, move expression: str) -> Value fails { Problem } {
+    if d.frame(index) is .None { fail Problem { at: 0, message: "no such frame" } }
+    let variables = d.variables(index)
+    try {
+        let source = Source.new("<watch>", expression)
+        let c = Compiler.new(source, scan(source)?, d.program.clone())
+        let names = [variable.name.clone() for variable in variables]
+        c.watch(names)?
+        let values = [variable.value for variable in variables]
+        let scratch = d.vm.isolated(c.program, d.program.code.len(), WATCH_STEPS, values)
+        scratch.run(c.program)?
+        d.vm.heap.adopt(scratch.heap, scratch.result())?
+    } catch {
+        SyntaxError { at, mistake } => fail Problem { at, message: mistake.message() },
+        Crash { at, fault, .. } => fail Problem { at, message: fault.message() },
+        fault => fail Problem { at: 0, message: fault.message() },
+    }
+}

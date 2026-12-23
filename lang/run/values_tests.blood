@@ -1,0 +1,351 @@
+namespace spruce
+
+test "division truncates toward zero and remainder keeps the dividend sign" {
+    assert eval("[-23 / 5, -23 % 5, -4 * 5, -20 + -3, -20 - 3]")? == "[-4, -3, -20, -23, -23]"
+    assert message("1 % 0").starts_with("sample.spr:1:3: division by zero")
+}
+
+test "overflow on each arithmetic path is a language error" {
+    let ends = "let top = 9223372036854775807; let low = -top - 1;"
+    for source in ["top + 1", "low - 1", "low * -1", "low / -1", "-low", "0 - low"] {
+        assert message("$ends $source").contains("integer overflow")
+    }
+    assert eval("$ends [low % -1, top + low]")? == "[0, -1]"
+}
+
+test "values display without confusing a spelling for a type" {
+    assert eval("[17, \"17\", nil, true, len, fn(a) { a }]")? == "[17, \"17\", nil, true, <builtin len>, <fn <anonymous>/1>]"
+    assert eval("17 == \"17\" || false == nil")? == "false"
+}
+
+test "relational operators compare only matching ordered values" {
+    assert eval("[4 < 3 + 2, 2 * 3 >= 7, \"ab\" <= \"abc\", \"a\" > \"A\", \"ä\" < \"å\"]")? == "[true, false, true, true, true]"
+    for source in ["nil < 3", "true <= false", "3 < \"4\""] {
+        assert message(source).contains("expected two integers or two strings")
+    }
+}
+
+test "negation accepts flags and binds before equality" {
+    assert eval("!true == false && !!true")? == "true"
+    assert message("!1").contains("expected a boolean")
+}
+
+test "text joins its own type and keeps Unicode" {
+    assert eval("\"ab\" + \"c\" + \"💡\"")? == "abc💡"
+    assert eval("\"b\" + \"ee\" == \"bee\" && \"\" + \"\" == \"\"")? == "true"
+    assert message("\"ab\" + 1").contains("expected text")
+    assert message("1 + \"ab\"").contains("expected an integer")
+    assert message("\"a\" - \"b\"").contains("expected an integer")
+}
+
+test "text, output and lists are limited to a mebibyte" {
+    let big = "var a = \"x\"; for i in range(20) { a = a + a; }"
+    assert eval("$big len(a)")? == "1048576"
+    assert message("$big a + \"💡\"").contains("text exceeds 1 MiB")
+    assert message("$big print a;").contains("output exceeds 1 MiB")
+    assert message("$big [a]").contains("list exceeds 1 MiB")
+}
+
+test "the wrong number or kind of arguments fails at the call" {
+    assert message("len()").starts_with("sample.spr:1:4: len expects 1 argument, got 0")
+    assert message("append([1])").contains("append expects 2 arguments, got 1")
+    assert message("len(9)").contains("expected a list, text or dictionary")
+    assert message("lne(\"a\")").contains("unknown name 'lne'")
+}
+
+test "concatenation, append and put do not mutate their inputs" {
+    assert eval("let a = [1]; let b = append(a,2); let c = b + [3,4]; [a,b,c]")? == "[[1], [1, 2], [1, 2, 3, 4]]"
+    assert eval("append([1],[2,3])")? == "[1, [2, 3]]"
+    assert eval("[]+[]")? == "[]"
+    assert eval("let src = [1,2,3]; let dst = put(src,-1,42); [src,dst]")? == "[[1, 2, 3], [1, 2, 42]]"
+    assert message("[1]+2").contains("expected a list")
+    assert message("append(\"a\",1)").contains("expected a list")
+    assert message("put([],0,42)").contains("index 0 out of range for length 0")
+    assert message("put([1],1,2)").contains("index 1 out of range for length 1")
+    assert message("put([1],true,nil)").contains("expected an integer")
+}
+
+test "bounds failures point to the bracket" {
+    assert message("[2,4][2]").starts_with("sample.spr:1:6: index 2 out of range for length 2")
+    assert message("\"π\"[-2]").contains("index -2 out of range for length 1")
+    assert message("[1][true]").contains("expected an integer")
+    assert message("9[0]").contains("expected a list, text or dictionary")
+}
+
+test "slice bounds run left to right exactly once and must be integers" {
+    assert eval("var i = 0; fn next() { i = i+1; i } let x = [1,2,3][next():next()]; [x,i]")? == "[[2], 2]"
+    assert message("[1][nil:]").contains("expected an integer")
+    assert message("[1][:false]").contains("expected an integer")
+    assert message("4[:]").contains("expected a list or text")
+}
+
+test "dictionary keys are unique text" {
+    assert message("dict {\"x\":1, \"x\"+\"\":2}").contains("duplicate key \"x\"")
+    assert message("dict {3:1}").contains("expected text")
+}
+
+test "equality compares type as well as payload" {
+    assert eval("2 + 3 == 5")? == "true"
+    assert eval("\"2\" != 2")? == "true"
+    assert eval("nil == nil")? == "true"
+    assert eval("false == 0")? == "false"
+    assert eval("3 > 2 == !false")? == "true"
+}
+
+test "empty and nested list literals show quoted string elements" {
+    assert eval("[]")? == "[]"
+    assert eval("[1, true, [nil, \"a\\nb\"],]")? == "[1, true, [nil, \"a\\nb\"]]"
+    assert eval("[] != [1] && [1, [2]] == [1,[2]]")? == "true"
+}
+
+test "list elements run in source order" {
+    let source = "var i = 0; fn next() { i = i+1; i }"
+    assert eval("$source [next(), next()+1, next()]")? == "[1, 3, 3]"
+    assert eval("fn pair(a,b) { [a,b] } pair([3], 9)")? == "[[3], 9]"
+}
+
+test "repeated nesting and list doubling respect size limits" {
+    let source = "var xs = []; var i = 0; while i < 65 { xs = [xs]; i = i+1; }"
+    assert message(source).contains("list nested too deeply")
+    let repeated = "var xs = [true]; var i = 0; while i < 20 { xs = [xs, xs]; i = i+1; }"
+    assert message(repeated).contains("list exceeds 1 MiB")
+}
+
+test "functions can build a list incrementally" {
+    let source = "fn series(n) { var xs = []; var i = 1; while i <= n { xs = append(xs,i*i); i = i+1; } xs }"
+    assert eval("$source series(5)")? == "[1, 4, 9, 16, 25]"
+}
+
+test "indexing and calls chain from left to right" {
+    assert eval("[[0,2],[5,7]][1][-2]")? == "5"
+    assert eval("fn a() { [fn(n) { n*3 }] } 1 + a()[0](4)")? == "13"
+    assert eval("let x = [8,7,6]; x[-1-2] + x[1]")? == "15"
+}
+
+test "text indices count complete Unicode scalars" {
+    assert eval("\"Ångström\"[0]")? == "Å"
+    assert eval("\"a🛶久b\"[-3]")? == "🛶"
+    assert eval("\"a🛶久b\"[2]")? == "久"
+}
+
+test "slices clamp their ends without mutating the source" {
+    assert eval("[1,2,3][:]")? == "[1, 2, 3]"
+    assert eval("let x = [2,3,5,7]; [x[-9:2], x[2:99], x[3:1], x]")? == "[[2, 3], [5, 7], [], [2, 3, 5, 7]]"
+    assert eval("[8,9][-1:][0]")? == "9"
+}
+
+test "text slices cut at scalar boundaries" {
+    assert eval("\"Å🛶久xy\"[1:-1]")? == "🛶久x"
+    assert eval("\"πx\"[-5:-1]")? == "π"
+    assert eval("\"abc\"[2:1]")? == ""
+    assert eval("\"\"[:]")? == ""
+}
+
+test "dictionary display and equality ignore insertion order" {
+    assert eval("dict {}")? == "dict {}"
+    let source = "let d = dict { \"å\": [2,3], \"b\": nil, \"a\": \"ok\", };"
+    assert eval("$source d")? == "dict {\"a\": \"ok\", \"b\": nil, \"å\": [2, 3]}"
+    assert eval("$source d == dict { \"a\": \"ok\", \"å\": [2,3], \"b\": nil }")? == "true"
+    assert eval("$source [d != dict {}, type(d), len(d)]")? == "[true, \"dict\", 3]"
+}
+
+test "keys and values are expressions evaluated from left to right" {
+    let source = "var i = 0; fn next() { i = i+1; i }"
+    let pair = "dict { str(next()): next(), str(next()): next() }"
+    assert eval("$source $pair")? == "dict {\"1\": 2, \"3\": 4}"
+    assert eval("dict { \"\": dict { \"x\\ny\": [1] } }")? == "dict {\"\": dict {\"x\\ny\": [1]}}"
+}
+
+test "nested dictionary and list sizes share one depth and byte budget" {
+    assert message("var a = []; for n in range(32) { a = [dict {\"a\":a}]; } a").contains("nested too deeply")
+    let size = "var b = \"x\"; for i in range(18) { b=b+b; }"
+    assert message("$size dict { \"seas\": [b,b], \"lakes\": [b,b] }").contains("1 MiB")
+}
+
+test "dictionary subscripts use exact text and nest with lists and calls" {
+    let source = "let d = dict { \"aa\":len, \"a\":[1,2], \"α\":nil, \"ä\":true, \"\":false };"
+    assert eval("$source d[\"aa\"](d[\"a\"])")? == "2"
+    assert eval("$source [d[\"a\"][1], d[\"ä\"], d[\"\"], d[\"α\"]]")? == "[2, true, false, nil]"
+    assert message("$source d[\"z\"]").contains("missing key \"z\"")
+    assert message("$source d[0]").contains("expected text")
+    assert message("dict {}[\"\\n\"]").contains("missing key \"\\n\"")
+}
+
+test "has and get distinguish missing keys from nil values" {
+    let s = "let d = dict {\"ab\": nil, \"d\": 4};"
+    assert eval("$s [has(d,\"ab\"), has(d,\"abc\"), has(dict {},\"ab\")]")? == "[true, false, false]"
+    assert eval("$s [get(d,\"ab\",1), get(d,\"a\",2), get(d,\"z\",3)]")? == "[nil, 2, 3]"
+    assert eval("$s let pick = get; pick(d,\"d\",0)")? == "4"
+    assert message("has([],\"x\")").contains("expected a dictionary")
+    assert message("get(dict {},1,false)").contains("expected text")
+    assert message("get(dict {},\"ab\")").contains("get expects 3 arguments, got 2")
+}
+
+test "put inserts on both sides and replaces without modifying old versions" {
+    let source = "let base = dict { \"b\":2, \"δ\":4 }; let d = put(put(put(base,\"a\",1),\"c\",3),\"茶\",5);"
+    assert eval("$source str(d)")? == "dict {\"a\": 1, \"b\": 2, \"c\": 3, \"δ\": 4, \"茶\": 5}"
+    assert eval("$source let e = put(d,\"b\",[9]); [len(e), e[\"b\"], d[\"b\"], len(base)]")? == "[5, [9], 2, 2]"
+    assert eval("$source let f = put(d,\"a\",d); f[\"a\"][\"a\"]")? == "1"
+    assert eval("put([1,2],-1,4)")? == "[1, 4]"
+}
+
+test "removing a key is idempotent and keeps aliases intact" {
+    let s = "let a = dict { \"a\": nil, \"b\": false, \"c\": 2 }; let b = remove(a,\"b\");"
+    assert eval("$s [len(a), len(b), has(a,\"b\"), has(b,\"b\"), b==remove(b,\"b\")]")? == "[3, 2, true, false, true]"
+    assert eval("$s remove(remove(b,\"c\"),\"a\")")? == "dict {}"
+    assert eval("remove(dict {},\"absent\")")? == "dict {}"
+}
+
+test "dictionary editing validates keys and enforces depth on new entries" {
+    assert message("put(dict {},false,0)").contains("expected text")
+    assert message("remove([],\"key\")").contains("expected a dictionary")
+    let s = "var d = dict {}; for i in range(64) { d = put(dict {},\"k\",d); } d"
+    assert message(s).contains("dictionary nested too deeply")
+}
+
+test "dictionary views align even for empty and non-ASCII keys" {
+    let source = "let d = dict { \"κ\":1, \"A\":nil, \"\": 7 };"
+    assert eval("$source keys(d)")? == "[\"\", \"A\", \"κ\"]"
+    assert eval("$source values(d)")? == "[7, nil, 1]"
+    assert eval("$source pairs(d)")? == "[[\"\", 7], [\"A\", nil], [\"κ\", 1]]"
+    assert eval("keys(dict {}) + pairs(dict {}) + values(dict {})")? == "[]"
+    assert message("pairs(true)").contains("expected a dictionary")
+}
+
+test "dictionary loops visit the initial snapshot and support control flow" {
+    let source = "var d = dict { \"b\":2, \"c\":3, \"a\":1 }; var text = \"\";"
+    let ring = "for k in d { d=put(remove(d,k),\"x\",7); if k==\"b\" { continue; } else {}; text = text+k; }"
+    assert eval("$source $ring [text, keys(d)]")? == "[\"ac\", [\"x\"]]"
+    assert eval("$source for k in d { text = k; break; } text")? == "a"
+    assert eval("for k in dict {} { print k; } true")? == "true"
+}
+
+test "captured iteration keys and yielded values can rebuild a dictionary" {
+    let s = "let d=dict {\"z\":2, \"m\":9}; var fs=[]; var copy=dict {};"
+    let body = "for k in d { fs=append(fs,fn(){k}); } for pair in pairs(d) { copy=put(copy,pair[0],pair[1]); }"
+    assert eval("$s $body [fs[0](),fs[1](),copy==d]")? == "[\"m\", \"z\", true]"
+}
+
+test "field splitting preserves structural empties" {
+    assert eval("split(\"\",\",\")")? == "[\"\"]"
+    assert eval("split(\"🛶a🛶🛶b🛶\",\"🛶\")")? == "[\"\", \"a\", \"\", \"b\", \"\"]"
+    assert eval("split(\"aaaaa\",\"aa\")")? == "[\"\", \"\", \"a\"]"
+    assert eval("let s = \"fo::o::\"; join(split(s,\"::\"),\"::\") == s")? == "true"
+}
+
+test "join uses raw strings and allows an empty separator" {
+    assert eval("join([],\", \")")? == ""
+    assert eval("let f = join; f([\"first\",\"二\",\"3\"],\"\")")? == "first二3"
+    assert eval("join([\"x\\ny\", \"v\"], \" | \")")? == "x\ny | v"
+}
+
+test "bad fields and oversized joins fail at the call site" {
+    assert message("split(\"ab\",\"\")").contains("empty delimiter")
+    assert message("split([],\",\")").contains("expected text")
+    assert message("join([\"a\", 2],\",\")").contains("expected text")
+    assert message("join([],true)").contains("expected text")
+    assert message("var pad = \"x\"; for i in range(19) { pad = pad+pad; } join([\"\", \"\", \"\"],pad+\"y\")").contains("1 MiB")
+}
+
+test "numeric fields parse at both signed boundaries" {
+    assert eval("int(\"-9223372036854775808\") + int(\"+9223372036854775807\")")? == "-1"
+    assert eval("let n = -9223372036854775807-1; int(str(n)) == n")? == "true"
+    assert eval("var sum = 0; for x in split(\"-017/+2/50/-0\", \"/\") { sum = sum + int(x); } sum")? == "35"
+    assert eval("int(\"0000000000000000000000001\")")? == "1"
+}
+
+test "integers have no implicit trimming or partial prefix parse" {
+    for s in ["", "+", "-", "-+2", " 03", "0 ", "98a", "３", "0x12", "9.0"] {
+        assert message("int(\"$s\")").contains("expected decimal")
+    }
+    assert message("int(1)").contains("expected text")
+    assert message("int(\"-9223372036854775809\")").contains("out of range")
+    assert message("int(\"9223372036854775808\")").contains("out of range")
+    assert message("9223372036854775808").contains("integer literal out of range")
+}
+
+test "ranges default to a zero origin and increasing integers" {
+    assert eval("range(4)")? == "[0, 1, 2, 3]"
+    assert eval("range(-2,2)")? == "[-2, -1, 0, 1]"
+    assert eval("[range(-2),range(5,2),range(2,2),range(1,4,-1)]")? == "[[], [], [], []]"
+    assert eval("let make = range; [make(3,10,3), make(5,-4,-3)]")? == "[[3, 6, 9], [5, 2, -1]]"
+    assert eval("var a = 0; for n in range(1,11) { a = a+n; } a")? == "55"
+}
+
+test "extreme strides terminate without wrapping the next element" {
+    let source = "let hi = 9223372036854775807; let lo = -hi-1;"
+    assert eval("$source range(hi-1,hi,2)")? == "[9223372036854775806]"
+    assert eval("$source range(lo+1,lo,-2)")? == "[-9223372036854775807]"
+    assert eval("$source range(hi,lo,lo)")? == "[9223372036854775807, -1]"
+}
+
+test "range rejects bad strides counts and types" {
+    assert message("range(1,2,0)").contains("zero step")
+    assert message("range()").contains("range expects 1 to 3 arguments")
+    assert message("range(1,2,3,4)").contains("range expects 1 to 3 arguments")
+    assert message("range(true)").contains("expected an integer")
+    assert message("range(9223372036854775807)").contains("65536")
+}
+
+test "JSON arrays, booleans and objects become native Spruce values" {
+    let source = "{\"open\":[true,false,null],\"高\":{\"depth\":-7}}"
+    let prefix = "let data = parse_json(${quote(source)});"
+    assert eval("$prefix data[\"高\"][\"depth\"]")? == "-7"
+    assert eval("$prefix data")? == "dict {\"open\": [true, false, nil], \"高\": dict {\"depth\": -7}}"
+    assert eval("parse_json(\"  [0,-0,9223372036854775807,-9223372036854775808]  \")")? == "[0, 0, 9223372036854775807, -9223372036854775808]"
+}
+
+test "JSON string escapes are decoded exactly once before key checks" {
+    let source = "{\"\\u0061\":\"\\ud83c\\udf0a\\nwater\",\"b\":\"\\\\n\"}"
+    assert eval("parse_json(${quote(source)})[\"a\"]")? == "🌊\nwater"
+    assert eval("parse_json(${quote(source)})[\"b\"]")? == "\\n"
+    let duplicate = "{\"a\":1,\"\\u0061\":2}"
+    assert message("parse_json(${quote(duplicate)})").contains("duplicate key")
+}
+
+test "malformed and unsupported JSON have distinct errors at the call site" {
+    assert message("parse_json(\"[0,]\")").contains("JSON byte 3")
+    assert message("parse_json(\"1.25\")").contains("integer")
+    assert message("parse_json(\"1e2\")").contains("integer")
+    assert message("parse_json(\"9223372036854775808\")").contains("out of range")
+    assert message("parse_json(nil)").contains("expected text")
+    let many = "var s = \"0\"; for i in range(65) { s=\"[\"+s+\"]\"; } parse_json(s)"
+    assert message(many).contains("nested too deeply")
+}
+
+test "JSON output is compact and stable across insertion orders" {
+    let source = "let tree = dict { \"z\":nil, \"a\":[true, false, -3, \"🌊\"], \"d\":dict {} };"
+    assert eval("$source to_json(tree)")? == "{\"a\":[true,false,-3,\"🌊\"],\"d\":{},\"z\":null}"
+    assert eval("$source parse_json(to_json(tree)) == tree")? == "true"
+    assert eval("to_json(int(\"-9223372036854775808\"))")? == "-9223372036854775808"
+    assert eval("to_json(false)")? == "false"
+}
+
+test "JSON escapes control bytes in keys and values without double escaping" {
+    let text = "{\"\\u0000\":\"\\b\\u001f\\\\\\n\\\"\\t\"}"
+    assert eval("to_json(parse_json(${quote(text)}))")? == text
+}
+
+test "JSON encoding rejects functions at any depth and expanded output above a MiB" {
+    assert message("to_json(len)").contains("function")
+    assert message("to_json([dict {\"x\":fn(){1}}])").contains("function")
+    let zero = quote("\"\\u0000\"")
+    let script = "var x = parse_json($zero); for i in range(18) { x=x+x; } to_json(x)"
+    assert message(script).contains("JSON exceeds 1 MiB")
+}
+
+test "size and type distinguish all current value kinds" {
+    assert eval("len([3,5,7]) + len(\"İえ🛶\")")? == "6"
+    assert eval("type(nil) + type(true) + type(3) + type(\"\") + type([])")? == "nilboolinttextlist"
+    assert eval("type(fn(){}) == type(len)")? == "true"
+    assert eval("str([1,[true,nil]])")? == "[1, [true, nil]]"
+}
+
+test "builtins can be passed or shadowed" {
+    assert eval("fn use(f) { f([1,2]) } use(len)")? == "2"
+    assert eval("let count = len; let len = 42; count([len]) + len")? == "43"
+    assert eval("fn len(x) { x } len(4)")? == "4"
+    assert eval("fn x(len) { len } x(8)")? == "8"
+    assert eval("[len,str][0](\"wave\")")? == "4"
+}
+

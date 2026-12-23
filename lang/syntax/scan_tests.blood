@@ -1,0 +1,65 @@
+namespace spruce
+
+fn tokens(text: str) -> Vec<Token> fails { SyntaxError } { scan(Source.new("demo", text.clone()))?.tokens }
+
+fn kinds(text: str) -> Vec<Token.Kind> fails { SyntaxError } { [token.kind for token in tokens(text)?] }
+
+test "tokens keep byte positions and an end marker" {
+    let words = tokens("a_1 = 2 * (3+4)")?
+    assert words.len() == 10
+    assert words[0].kind == .Name && words[0].end == 3
+    assert words[2].kind == .Number && words[2].at == 6
+    assert words[5].kind == .Number && words[5].at == 11
+    assert words[9].kind == .End && words[9].at == 15
+}
+
+test "a bad character points into its own source line" {
+    let text = "one\n  two = ~"
+    let sources = Sources { files: [Source.new("demo", text.clone())] }
+    let note = try { let _ = tokens(text)?; "" } catch { e => sources.report(e.problem()) }
+    assert note == "demo:2:9: unexpected character\n  two = ~\n        ^\n"
+}
+
+test "empty scripts have a single token" {
+    assert kinds("")? == [.End]
+    assert kinds(" # only a comment")? == [.End]
+}
+
+test "comments and doubled symbols stop at the right boundary" {
+    let words = kinds("x<=12 # x == 15\r\n&&y!=8||p>=q==r")?
+    assert words == [
+        .Name, .AtMost, .Number, .And, .Name, .Different, .Number, .Or, .Name, .AtLeast, .Name, .Equal, .Name, .End,
+    ]
+    assert tokens("x<=12 # x == 15\r\n&&y")?[3].at == 17
+    assert (try tokens("a&b")) is .Err(SyntaxError { mistake: .SingleLogical, .. })
+    assert (try tokens("a|b")) is .Err(SyntaxError { mistake: .SingleLogical, .. })
+    assert (try tokens("a.b")) is .Err(SyntaxError { at: 1, mistake: .UnexpectedCharacter })
+}
+
+test "keywords are whole words" {
+    assert kinds("for format in inner")? == [.For, .Name, .In, .Name, .End]
+}
+
+test "strings preserve Unicode and protect comment markers" {
+    let scanned = scan(Source.new("demo", "\"a#b\", \"säl 🦭\", \"a\\tb\\n\\\"\\\\\", \"+\""))?
+    assert scanned.texts == ["a#b", "säl 🦭", "a\tb\n\"\\", "+"]
+    assert scanned.tokens[0].kind == .Text(0) && scanned.tokens[6].kind == .Text(3)
+}
+
+test "string diagnostics identify the offending escape or the opening quote" {
+    assert (try tokens("\"bad\\q\"")) is .Err(SyntaxError { at: 4, mistake: .UnknownEscape })
+    assert (try tokens("1 \"unfinished")) is .Err(SyntaxError { at: 2, mistake: .UnterminatedText })
+    assert (try tokens("\"two\nlines\"")) is .Err(SyntaxError { at: 0, mistake: .UnterminatedText })
+    assert (try tokens("\"ends\\")) is .Err(SyntaxError { at: 0, mistake: .UnterminatedText })
+}
+
+test "scanning guards byte and token limits" {
+    let source = "#"
+    for _ in 0..20 { source.push(source.clone()) }
+    assert kinds(source)? == [.End]
+    source.push("x")
+    assert (try tokens(source)) is .Err(SyntaxError { mistake: .SourceTooLong, .. })
+    let repeated = "+"
+    for _ in 0..16 { repeated.push(repeated.clone()) }
+    assert (try tokens(repeated)) is .Err(SyntaxError { mistake: .TooManyTokens, .. })
+}

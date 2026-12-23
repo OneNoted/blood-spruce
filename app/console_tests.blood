@@ -1,0 +1,77 @@
+namespace spruce.app
+
+fn console(files: [(str, str)]) -> Console fails { Failure } {
+    let project = spruce.Project.new("demo")
+    for (path, text) in files { load(mut project, path.clone(), text.clone())? }
+    Console.new(project.sources, compile(project)?)
+}
+
+fn tell(mut c: Console, line: str) -> str {
+    try { c.obey(Order.parse(line)?)? } catch { Refusal { message } => "! $message" }
+}
+
+test "a session visits a function twice and evaluates in the caller" {
+    let c = console([("demo.spr", "let rate=4;\nfn fare(n){\n let cost=n*rate;\n cost+1\n}\nprint fare(2);\nprint fare(4);\ntrue")])?
+    assert c.place() == "entry demo.spr:1:1\n  let rate=4;\n"
+    assert tell(mut c, "break 4") == "break demo.spr:4:2\n"
+    assert tell(mut c, "continue") == "breakpoint demo.spr:4:2\n   cost+1\n"
+    assert tell(mut c, "locals") == "cost = 8\nn = 2\nfare = <fn fare/1>\ncaptured rate = 4\n"
+    assert tell(mut c, "watch n * rate") == "8\n"
+    assert tell(mut c, "stack") == "*0 fare demo.spr:4:2\n 1 <script> demo.spr:6:11\n"
+    assert tell(mut c, "frame 1") == "*1 <script> demo.spr:6:11\n"
+    assert tell(mut c, "watch rate") == "4\n" && tell(mut c, "watch cost") == "! unknown name 'cost'"
+    assert tell(mut c, "frame 5") == "! no such frame" && c.frame == 1
+    assert tell(mut c, "continue") == "output \"9\\n\"\nbreakpoint demo.spr:4:2\n   cost+1\n" && c.frame == 0
+    assert tell(mut c, "clear demo.spr:4") == "clear demo.spr:4:2\n"
+    assert tell(mut c, "out") == "output \"17\\n\"\nstep demo.spr:8:1\n  true\n"
+    assert tell(mut c, "next").starts_with("exit true (")
+    assert tell(mut c, "continue") == "! execution has ended"
+}
+
+test "a breakpoint names its file exactly, and a refused command changes nothing" {
+    let c = console([("src/main.spr", "import lib;\nlib(5)"), ("src/lib.spr", "fn f(x){\n x+1\n}\nf")])?
+    for line in ["break main:1", "clear missing.spr:3", "break lib.spr:3", "break 1", "break 0", "break -1", "break 2:0",
+        "break 1:2:3", "break", "run", "frame -2", "frame", "step 3", "watch"] {
+        assert tell(mut c, line).starts_with("! ")
+    }
+    assert c.debugger.vm.steps == 0
+    assert tell(mut c, "break lib.spr:2") == "break src/lib.spr:2:2\n"
+    assert tell(mut c, "continue").starts_with("breakpoint src/lib.spr:2:2\n")
+    assert tell(mut c, "step").starts_with("exit 6 (")
+}
+
+test "going back restores the printed output" {
+    let c = console([("demo.spr", "let n=0;\nprint 1;\n1/n")])?
+    assert tell(mut c, "back") == "! no earlier statement"
+    assert tell(mut c, "continue") == "output \"1\\n\"\nfault demo.spr:3:2\n  1/n\ndivision by zero\n"
+    assert tell(mut c, "watch n") == "0\n"
+    let back = tell(mut c, "back")
+    assert back.starts_with("rewound to ") && back.ends_with(" instructions, 2 output bytes\nstep demo.spr:3:1\n  1/n\n")
+    assert tell(mut c, "reverse").ends_with("0 output bytes\nentry demo.spr:1:1\n  let n=0;\n")
+}
+
+test "properties: a till debugged forwards and backwards agrees with a ledger" {
+    verify.property(seed: 949753, trials: 20) { mut t =>
+        let opening = t.uint_span(0, 200).to_i64()
+        let charges = [t.uint_span(0, 110).to_i64() - 85 for _ in 0..t.uint_span(1, 30)]
+        let list = std.text.join(["$charge" for charge in charges], ",")
+        let script = "fn till(n) {\n var total=n;\n fn debit(amount) {\n  let next=total+amount;\n  if next<0 {return false;}\n  total=next;\n  true\n }\n debit\n}\nlet charge=till($opening);\nfor fee in [$list] { charge(fee); }"
+        let c = console([("till.spr", script)]) ?? { return false }
+        let _ = tell(mut c, "break 5")
+        let expected: Vec<str> = []
+        let total = opening
+        let ok = true
+        for charge in charges {
+            let _ = tell(mut c, "continue")
+            expected.push("$total $charge ${total + charge}")
+            if tell(mut c, "watch str(total)+\" \"+str(amount)+\" \"+str(next)") != "\"${expected[expected.len() - 1]}\"\n" { ok = false }
+            if total + charge >= 0 { total += charge }
+        }
+        let _ = tell(mut c, "continue")
+        while expected.try_pop() is .Some(line) {
+            let _ = tell(mut c, "reverse")
+            if tell(mut c, "watch str(total)+\" \"+str(amount)+\" \"+str(next)") != "\"$line\"\n" { ok = false }
+        }
+        ok
+    }
+}

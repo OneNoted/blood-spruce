@@ -1,0 +1,132 @@
+namespace spruce.app
+
+struct Outcome { status: u8, out: str, error: str }
+
+fn spruce_with(args: Vec<str>, files: [(str, str)], input: str = "") -> Outcome fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        for (path, text) in files { std.sys.write_text(path, text)? }
+        std.sys.Stdio.Capture.feed_text(input)
+        let status = respond(args)
+        Outcome { status, out: std.sys.Stdio.Capture.stdout_text()?, error: std.sys.Stdio.Capture.stderr_text()? }
+    }
+}
+
+test "run prints as it goes and keeps what was printed before a crash" {
+    let fine = spruce_with(["run", "a.spr"], [("a.spr", "print 1; 2")])?
+    assert fine.status == 0 && fine.out == "1\n" && fine.error == ""
+    let crash = spruce_with(["run", "a.spr"], [("a.spr", "print 1;\nprint 1 / 0;")])?
+    assert crash.status == 1 && crash.out == "1\n"
+    assert crash.error == "a.spr:2:9: division by zero\nprint 1 / 0;\n        ^\n"
+    let long = spruce_with(["run", "a.spr"], [("a.spr", "let line = join(range(0), \"\"); for i in range(3000) { print split(str(i), \"\\n\")[0] + \"${std.text.repeat("x", 400)}\"; }")])?
+    assert long.status == 0 && long.out.len() > 1_200_000
+}
+
+test "eval shows the value after the output and accepts a file" {
+    assert spruce_with(["eval", "print 1; 2"], [])?.out == "1\n2\n"
+    assert spruce_with(["eval", "-3 + 4"], [])?.out == "1\n"
+    assert spruce_with(["eval", "a.spr"], [("a.spr", "\"soup\" > \"salad\"")])?.out == "true\n"
+    assert spruce_with(["eval", ""], [])?.out == "nil\n"
+}
+
+test "check compiles every module without running anything" {
+    let files = [("trip/main.spr", "import fare;\n1/0"), ("trip/fare.spr", "print 1; 0")]
+    let ok = spruce_with(["check", "trip/main.spr"], files)?
+    assert ok.status == 0 && ok.out == "ok\n"
+    assert spruce_with(["check", "a.spr"], [("a.spr", "(")])?.error.starts_with("a.spr:1:2: expected an expression")
+}
+
+test "a file that cannot be read is reported where it was asked for" {
+    assert spruce_with(["run", "nope.spr"], [])?.error == "cannot read nope.spr: No such file or directory\n"
+    let missing = spruce_with(["run", "trip/main.spr"], [("trip/main.spr", "import fare;")])?
+    assert missing.status == 1
+    assert missing.error == "trip/main.spr:1:8: cannot read trip/fare.spr: No such file or directory\nimport fare;\n       ^\n"
+    let large = spruce_with(["check", "a.spr"], [("a.spr", std.text.repeat("#", 1_048_577))])?
+    assert large.error == "a.spr is larger than 1 MiB\n"
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.Fs.write("a.spr", b"\xff")?
+        assert respond(["run", "a.spr"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()? == "cannot read a.spr: invalid UTF-8 at byte 0\n"
+    }
+}
+
+test "the step limit is an option" {
+    let endless = [("a.spr", "while true {}")]
+    assert spruce_with(["run", "--steps", "1000", "a.spr"], endless)?.error.contains("instruction limit reached")
+    assert spruce_with(["run", "--steps", "x", "a.spr"], endless)?.status == 2
+}
+
+test "filter maps a document from a file or standard input" {
+    let script = "fn(rows) { var n = 0; for row in rows { n = n + get(row, \"units\", 0); } dict { \"total\": n } }"
+    let files = [("sum.spr", script), ("rows.json", "[{\"units\":3},{\"id\":1},{\"units\":4}]")]
+    assert spruce_with(["filter", "sum.spr", "rows.json"], files)?.out == "{\"total\":7}\n"
+    assert spruce_with(["filter", "sum.spr"], files, "[]")?.out == "{\"total\":0}\n"
+    assert spruce_with(["filter", "sum.spr", "-"], files, "[1,]")?.error == "standard input: JSON byte 3: expected a JSON value\n"
+    assert spruce_with(["filter", "sum.spr", "none.json"], files)?.error == "cannot read none.json: No such file or directory\n"
+}
+
+test "a filter returns one value and prints nothing" {
+    for (script, why) in [
+        ("7", "expected a function"), ("fn(a,b){a+b}", "expects 2 arguments, got 1"), ("fn(x){len}", "cannot encode a function"),
+        ("fn(x){print x; x}", "without printing"), ("print 1; str", "without printing"),
+    ] {
+        let refused = spruce_with(["filter", "f.spr"], [("f.spr", script.clone())], "3")?
+        assert refused.status == 1 && refused.out == "" && refused.error.contains(why)
+    }
+}
+
+test "listings leave out the name of a single file" {
+    assert spruce_with(["tokens", "items >= 3"], [])?.out == "1:1      name     items\n1:7      symbol   >=\n1:10     number   3\n1:11     end\n"
+    assert spruce_with(["disasm", "-2"], [])?.out == "0     1:2      int 2\n1     1:1      neg\n"
+}
+
+test "deps and profile name every module" {
+    let files = [
+        ("main.spr", "import east as e; import west; e() + west()"), ("east.spr", "import time; fn go() { time } go"),
+        ("west.spr", "import time; fn go() { time } go"), ("time.spr", "7"),
+    ]
+    assert spruce_with(["deps", "main.spr"], files)?.out == "1 time.spr\n2 east.spr <- time\n3 west.spr <- time\n4 main.spr <- east as e, west\n"
+    let profile = spruce_with(["profile", "main.spr"], files)?.out
+    assert profile.contains("go  east.spr:1:17\n") && profile.contains("go  west.spr:1:17\n")
+}
+
+test "debug obeys its arguments, or else standard input" {
+    let files = [("a.spr", "let n = 0;\n4 / n")]
+    let scripted = spruce_with(["debug", "a.spr", "next", "watch n", "back"], files)?
+    assert scripted.status == 0 && scripted.out.contains("step a.spr:2:1\n  4 / n\n0\nrewound to 0 instructions")
+    assert spruce_with(["debug", "a.spr", "continue"], files)?.status == 1
+    assert spruce_with(["debug", "a.spr", "next", "jump"], files)?.error == "command 2: unknown debugger command 'jump', try help\n"
+    let typed = spruce_with(["debug", "a.spr"], files, "next\n\njump\nwatch n\nquit\nnext\n")?
+    assert typed.status == 0 && typed.out.ends_with("  4 / n\n0\n")
+    assert typed.error == "unknown debugger command 'jump', try help\n"
+}
+
+test "a wrong command line exits with 2" {
+    for line in ["frobnicate", "run", "lsp extra", "run a.spr b.spr"] {
+        assert spruce_with(line.split(" "), [])?.status == 2
+    }
+    assert spruce_with(["--help"], [])?.status == 0
+}
+
+test "the examples still say what they always said" {
+    provide { std.sys.Host } {
+        for (name, expected) in [
+            ("tides", "Åsen 06:00–07:00\nGrey Sound 07:00–09:00\nSouth Bar closed\n"),
+            ("fare", "fare in crowns\n70\n"), ("ledger", "posted\ndeclined\nposted\nposted\n"),
+            ("ferry/trips", "[{\"departure\":975,\"price\":54},{\"departure\":990,\"price\":36}]\n"),
+        ] {
+            let project = open("examples/$name.spr")?
+            let program = compile(project)?
+            let vm = spruce.Machine.new(program)
+            vm.run(program)?
+            assert vm.output == expected
+        }
+        let primes = open("examples/primes.spr")?
+        let sieve = spruce.Machine.new(compile(primes)?)
+        sieve.run(compile(primes)?)?
+        let expected: Vec<str> = [
+            "$n" for n in 2..101 if [d for d in 2..n if n % d == 0].is_empty()
+        ]
+        let count = expected.len()
+        assert sieve.output == "${std.text.join(expected, "\n")}\ncount\n$count\n"
+    }
+}

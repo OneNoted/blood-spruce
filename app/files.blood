@@ -1,0 +1,56 @@
+namespace spruce.app
+
+pub struct Failure { pub message: str }
+
+pub fn refuse(project: spruce.Project, problem: spruce.Problem) -> Failure {
+    Failure { message: project.sources.report(problem) }
+}
+
+pub fn compile(project: spruce.Project) -> spruce.Program fails { Failure } {
+    try { project.compile()? } catch { e => fail refuse(project, e.problem()) }
+}
+
+pub fn open(path: str) -> spruce.Project needs { std.sys.Fs } fails { Failure } {
+    let folder = std.path.parent(path) ?? ""
+    let name = std.path.file_name(path) ?? path.clone()
+    let project = spruce.Project.new(name.strip_suffix(".spr") ?? name)
+    load(mut project, path.clone(), read(path, project.room())?)?
+    while project.next() is .Some(wanted) {
+        let file = std.path.join(folder, "${wanted.name}.spr")
+        let text = try { read(file, project.room())? } catch {
+            Failure { message } => fail refuse(project, spruce.Problem { at: wanted.at, message }),
+        }
+        load(mut project, file, text)?
+    }
+    project
+}
+
+pub fn open_snippet(code: str) -> spruce.Project needs { std.sys.Fs } fails { Failure } {
+    if code.ends_with(".spr") { return open(code)? }
+    let project = spruce.Project.new("<code>")
+    load(mut project, "<code>", code.clone())?
+    project
+}
+
+priv fn load(mut project: spruce.Project, move path: str, move text: str) fails { Failure } {
+    try { project.add(path, text)? } catch { e => fail refuse(project, e.problem()) }
+}
+
+pub fn read(path: str, limit: u64) -> str needs { std.sys.Fs } fails { Failure } {
+    try {
+        if std.sys.Fs.stat(path)?.len > limit { fail Failure { message: "$path is larger than 1 MiB" } }
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail Failure { message: "cannot read $path: ${kind.message()}" },
+        std.Malformed { at } => fail Failure { message: "cannot read $path: invalid UTF-8 at byte $at" },
+        failure => fail failure,
+    }
+}
+
+pub fn read_input() -> str needs { std.sys.Stdio } fails { Failure } {
+    let bytes = try { std.sys.Stdio.read_all_bytes(spruce.TEXT_LIMIT)? } catch {
+        std.sys.IoError { kind: .Invalid, .. } => fail Failure { message: "standard input is larger than 1 MiB" },
+        std.sys.IoError { kind, .. } => fail Failure { message: "cannot read standard input: ${kind.message()}" },
+    }
+    bytes.into_str() ?? { fail Failure { message: "standard input: invalid UTF-8" } }
+}

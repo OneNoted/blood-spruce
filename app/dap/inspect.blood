@@ -1,0 +1,144 @@
+namespace spruce.app
+
+priv const HANDLE_LIMIT: u64 = 16_384
+priv const PAGE: u64 = 256
+priv const PREVIEW: u64 = 192
+
+priv fn window(start: u64, count: u64, size: u64) -> (u64, u64) {
+    let first = std.num.min(start, size)
+    (first, if count == 0 { size } else { first + std.num.min(count, size - first) })
+}
+
+pub fn Adapter.stack_trace(a: Adapter, wanted: StackArguments) -> str fails { Refusal } {
+    if wanted.thread_id != 1 { fail Refusal { message: "unknown thread" } }
+    let stack = a.console.debugger.stack()
+    let (first, last) = window(wanted.start_frame, wanted.levels, stack.len())
+    let frames: Vec<FrameDescription> = []
+    for i in first..last {
+        let file = a.console.sources.find(stack[i].at)
+        let BreakpointLocation { line, column } = a.location(file.position(stack[i].at - file.start))
+        let name = stack[i].name.clone()
+        frames.push(FrameDescription { id: a.first_handle + i, name, source: describe_source(file, 0), line, column })
+    }
+    "{\"stackFrames\":${std.json.encode(frames)},\"totalFrames\":${stack.len()}}"
+}
+
+priv fn Adapter.handle(a: Adapter, id: u64) -> Handle fails { Refusal } {
+    if id < a.first_handle || id - a.first_handle >= a.handles.len() {
+        fail Refusal { message: "invalid or expired reference" }
+    }
+    a.handles[id - a.first_handle]
+}
+
+priv fn Adapter.frame(a: Adapter, id: u64) -> u64 fails { Refusal } {
+    let .Frame(index) = a.handle(id)? else { fail Refusal { message: "invalid or expired frame" } }
+    index
+}
+
+priv fn Adapter.keep(mut a: Adapter, handle: Handle) -> u64 fails { Refusal } {
+    if a.handles.len() == HANDLE_LIMIT { fail Refusal { message: "too many expanded values at this stop" } }
+    a.handles.push(handle)
+    a.first_handle + a.handles.len() - 1
+}
+
+pub fn Adapter.scopes(mut a: Adapter, id: u64) -> str fails { Refusal } {
+    let frame = a.frame(id)?
+    let variables = a.console.debugger.variables(frame)
+    let captured = variables.count({ v => v.captured })
+    let scopes: Vec<ScopeDescription> = [ScopeDescription {
+        name: "Locals", variables_reference: a.keep(.Locals(frame))?, named_variables: variables.len() - captured,
+    }]
+    if captured > 0 {
+        let variables_reference = a.keep(.Captures(frame))?
+        scopes.push(ScopeDescription { name: "Captures", variables_reference, named_variables: captured })
+    }
+    "{\"scopes\":${std.json.encode(scopes)}}"
+}
+
+pub fn Adapter.variables(mut a: Adapter, wanted: VariablesArguments) -> str fails { Refusal } {
+    let found = match a.handle(wanted.variables_reference)? {
+        .Frame(_) => fail Refusal { message: "invalid or expired reference" },
+        .Locals(frame) => a.names(frame, false, wanted)?,
+        .Captures(frame) => a.names(frame, true, wanted)?,
+        .Items { value, start, count } => a.items(value, start, count, wanted)?,
+    }
+    "{\"variables\":${std.json.encode(found)}}"
+}
+
+priv fn Adapter.names(mut a: Adapter, frame: u64, captured: bool, wanted: VariablesArguments) -> Vec<VariableDescription> fails { Refusal } {
+    let found: Vec<VariableDescription> = []
+    if wanted.filter == "indexed" { return found }
+    let variables = [v.clone() for v in a.console.debugger.variables(frame) if v.captured == captured]
+    let (first, last) = window(wanted.start, wanted.count, variables.len())
+    for i in first..last { found.push(a.variable(variables[i].name, variables[i].value)?) }
+    found
+}
+
+priv fn Adapter.items(mut a: Adapter, value: spruce.Value, start: u64, count: u64, wanted: VariablesArguments) -> Vec<VariableDescription> fails { Refusal } {
+    let found: Vec<VariableDescription> = []
+    let indexed = value is .List(_)
+    if wanted.filter == "indexed" && !indexed || wanted.filter == "named" && indexed { return found }
+    let (first, last) = window(wanted.start, wanted.count, count)
+    let at = start + first
+    let end = start + last
+    if end - at > 2 * PAGE {
+        while at < end {
+            let size = std.num.min(end - at, PAGE)
+            let variables_reference = a.keep(.Items { value, start: at, count: size })?
+            found.push(VariableDescription {
+                name: "[$at…${at + size - 1}]", value: "$size entries", type: "range", variables_reference,
+                indexed_variables: if indexed { size } else { 0 }, named_variables: if indexed { 0 } else { size },
+            })
+            at += size
+        }
+        return found
+    }
+    for i in at..end {
+        let heap: view spruce.Heap = a.console.debugger.vm.heap
+        let (name, item) = if indexed {
+            ("[$i]", (heap.items(value) ?? { break })[i])
+        } else {
+            let field = (heap.fields(value) ?? { break })[i]
+            (heap.key(field).to_owned(), field.value)
+        }
+        found.push(a.variable(name, item)?)
+    }
+    found
+}
+
+priv fn Adapter.variable(mut a: Adapter, name: str, value: spruce.Value) -> VariableDescription fails { Refusal } {
+    let heap: view spruce.Heap = a.console.debugger.vm.heap
+    let shown = preview(heap, value)
+    let count: u64 = if value is .List(_) | .Dict(_) { heap.length(value) ?? 0 } else { 0 }
+    let named = value is .Dict(_)
+    VariableDescription {
+        name: name.clone(), value: shown, type: value.type_name(),
+        variables_reference: if count == 0 { 0 } else { a.keep(.Items { value, start: 0, count })? },
+        named_variables: if named { count } else { 0 }, indexed_variables: if named { 0 } else { count },
+    }
+}
+
+pub fn preview(heap: spruce.Heap, value: spruce.Value) -> str {
+    if heap.shown_length(value) > PREVIEW {
+        let count = heap.length(value) ?? 0
+        if value is .List(_) { return "list ($count)" }
+        if value is .Dict(_) { return "dict ($count)" }
+        let text = heap.display(value)
+        return spruce.quote("${text[..text.floor_char_boundary(PREVIEW - 3)]}…")
+    }
+    let out = ""
+    heap.show(value, mut out)
+    out
+}
+
+pub fn Adapter.evaluate(mut a: Adapter, wanted: EvaluateArguments) -> str fails { Refusal } {
+    let frame = if wanted.frame_id is .Some(id) { a.frame(id)? } else { 0 }
+    let value = try { a.console.debugger.watch(frame, wanted.expression.clone())? } catch {
+        problem => fail Refusal { message: problem.message },
+    }
+    let item = a.variable("", value)?
+    std.json.encode(EvaluateResult {
+        result: item.value, type: item.type, variables_reference: item.variables_reference,
+        named_variables: item.named_variables, indexed_variables: item.indexed_variables,
+    })
+}

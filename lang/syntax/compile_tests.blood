@@ -1,0 +1,172 @@
+namespace spruce
+
+fn mistake(source: str) -> Option<Mistake> {
+    let project = Project.new("sample")
+    try {
+        project.add("sample.spr", source.clone())?
+        let _ = project.compile()?
+        .None
+    } catch {
+        e => .Some(e.mistake),
+    }
+}
+
+test "multiplication binds more tightly than subtraction" {
+    assert eval("15 - 2*4")? == "7"
+    assert eval("(15 - 2)*4")? == "52"
+    assert eval("19 - 3 - 4")? == "12"
+    assert eval("20 / 2 / 2")? == "5"
+}
+
+test "prefix minus applies to one complete operand" {
+    assert eval("-2 * -(1+3) % 5")? == "3"
+    assert eval("--9")? == "9"
+}
+
+test "quoted punctuation cannot stand in for syntax" {
+    assert eval("\"nil\"")? == "nil"
+    assert eval("\"-\"")? == "-"
+    assert eval("true # on")? == "true"
+    assert mistake("3 \"+\" 4") is .Some(.TrailingInput)
+    assert mistake("(1 \")\"") is .Some(.Expected("')'"))
+}
+
+test "incomplete and trailing expressions are rejected" {
+    assert mistake("3 *") is .Some(.Expected("an expression"))
+    assert mistake("a") is .Some(.UnknownName { name: "a", writing: false })
+    assert mistake("()") is .Some(.Expected("an expression"))
+    assert mistake("(1 + 2") is .Some(.Expected("')'"))
+    assert mistake("3 4") is .Some(.TrailingInput)
+    assert mistake("9223372036854775808") is .Some(.IntegerRange)
+}
+
+test "nesting is limited before the host runs out of stack" {
+    for opening in ["(", "[", "{", "{ let x = ", "fn a() {", "if true {} else ", "- "] {
+        let source = ""
+        for _ in 0..1024 { source.push(opening) }
+        assert mistake(source) is .Some(.TooDeep)
+    }
+}
+
+test "later initializers can read earlier slots" {
+    assert eval("let seconds = 32; let minutes = 2; let total = 60 * minutes + seconds; total")? == "152"
+    assert eval("let greeting = \"Hello\"; greeting + \"!\"")? == "Hello!"
+    assert eval("let flag = true; flag && !false")? == "true"
+}
+
+test "let rejects invalid initialization and reserved names" {
+    assert mistake("let x = x; x") is .Some(.UnknownName { .. })
+    assert mistake("let x = 1; let x = 2; x") is .Some(.NameTaken("x"))
+    assert mistake("let nil = 2; nil") is .Some(.Expected("a name"))
+    assert mistake("let \"x\" = 2; 3") is .Some(.Expected("a name"))
+    assert mistake("let x 2; x") is .Some(.Expected("'='"))
+    assert mistake("let x = 2 x") is .Some(.Expected("';'"))
+}
+
+test "unknown variables point to the reference" {
+    assert message("let a = 1; b").starts_with("sample.spr:1:12: unknown name 'b'")
+}
+
+test "only var can be assigned to" {
+    assert eval("var x = 1; x = x + 2; let y = x; x = x * 2; x + y")? == "9"
+    assert eval("var state = nil; state = true; !state")? == "false"
+    assert eval("var a = 0; a == 1")? == "false"
+    assert mistake("let x = 1; x = 2; x") is .Some(.ReadOnly("x"))
+    assert mistake("fn f(x) { x = 1; }") is .Some(.ReadOnly("x"))
+    assert mistake("for x in [1] { x = 2; }") is .Some(.ReadOnly("x"))
+    assert mistake("let x = 1; fn touch() { x = 0; }") is .Some(.ReadOnly("x"))
+    assert mistake("missing = 1; 0") is .Some(.UnknownName { name: "missing", writing: true })
+    assert mistake("len = 4;") is .Some(.UnknownName { name: "len", writing: true })
+    assert mistake("var var = 2; var") is .Some(.Expected("a name"))
+    assert mistake("var a = 0; a = 1 a") is .Some(.Expected("';'"))
+}
+
+test "a shadow reads the outer binding before taking effect" {
+    assert eval("let n = 2; let a = { let n = 3*n; n + 4 }; a + n")? == "12"
+    assert eval("let base = 1; { var base = base + 3; base = base + 1; base }")? == "5"
+}
+
+test "locals expire while writes to the enclosing scope survive" {
+    assert eval("var n = 3; let m = { n = 7; let t = 9; n + t }; let t = 12; n + t + m")? == "35"
+    assert mistake("let y = { let z = 1; z }; z") is .Some(.UnknownName { .. })
+    assert mistake("{ let a = 1; var a = 3; a }") is .Some(.NameTaken("a"))
+    assert mistake("{ 3") is .Some(.Expected("'}'"))
+    assert mistake("while false { let t = 0; } t") is .Some(.UnknownName { .. })
+    assert mistake("for x in [1] {} x") is .Some(.UnknownName { .. })
+}
+
+test "branches must be complete and cannot leak a local" {
+    assert mistake("if true { 1 }") is .Some(.Expected("'else'"))
+    assert mistake("if true 1 else 2") is .Some(.Expected("'{'"))
+    assert mistake("if false { let x = 1; x } else { x }") is .Some(.UnknownName { .. })
+    assert mistake("let if = 1; if") is .Some(.Expected("a name"))
+    assert mistake("let x = if true { print 1; }; x") is .Some(.Expected("'else'"))
+    assert mistake("if true { 1 } else if false { print 2; }") is .Some(.Expected("'else'"))
+}
+
+test "loop control and return stay inside their own construct" {
+    assert mistake("break;") is .Some(.LoopControlOutsideLoop)
+    assert mistake("continue;") is .Some(.LoopControlOutsideLoop)
+    assert mistake("while true { break }") is .Some(.Expected("';'"))
+    assert mistake("while false { fn a() { break; } }") is .Some(.LoopControlOutsideLoop)
+    assert mistake("return 42;") is .Some(.ReturnOutsideFunction)
+    assert mistake("fn a() { return 42 }") is .Some(.Expected("';'"))
+    assert mistake("for x [1] {}") is .Some(.Expected("'in'"))
+    assert mistake("print 1") is .Some(.Expected("';'"))
+}
+
+test "malformed signatures and calls are rejected" {
+    assert mistake("fn a(x,x) {}") is .Some(.NameTaken("x"))
+    assert mistake("fn a(1) {}") is .Some(.Expected("a name"))
+    assert mistake("fn a(x y) {}") is .Some(.Expected("')'"))
+    assert mistake("fn a() {} fn a() {}") is .Some(.NameTaken("a"))
+    assert mistake("fn a(x) {} a(3 5)") is .Some(.Expected("')'"))
+    assert mistake("fn a(x) {} a(") is .Some(.Expected("an expression"))
+    assert mistake("fn(x,x) { 0 }") is .Some(.NameTaken("x"))
+    assert mistake("let square = fn(x);") is .Some(.Expected("'{'"))
+    assert mistake("len(${std.text.repeat("1,", 32)}1)") is .Some(.TooManyArguments)
+}
+
+test "lists, dictionaries and subscripts reject missing parts" {
+    assert mistake("[1 2]") is .Some(.Expected("']'"))
+    assert mistake("[,]") is .Some(.Expected("an expression"))
+    assert mistake("[2,,") is .Some(.Expected("an expression"))
+    assert mistake("[1,2") is .Some(.Expected("']'"))
+    assert mistake("[1][]") is .Some(.Expected("an expression"))
+    assert mistake("[1][0") is .Some(.Expected("']'"))
+    assert mistake("[1][::]") is .Some(.Expected("an expression"))
+    assert mistake("dict {\"x\" 1}") is .Some(.Expected("':'"))
+    assert mistake("dict {\"y\":}") is .Some(.Expected("an expression"))
+    assert mistake("dict {\"x\":1") is .Some(.Expected("'}'"))
+}
+
+test "locals are limited by liveness" {
+    let part = ""
+    for i in 0..256 { part.push("let v$i = 1;") }
+    assert eval("{ $part v0 } + { $part v255 }")? == "2"
+    assert mistake("$part let extra = 3; extra") is .Some(.TooManyNames)
+}
+
+test "a listing shows where each instruction came from" {
+    assert listing("2+3*4")? == """
+        0     1:1      int 2
+        1     1:3      int 3
+        2     1:5      int 4
+        3     1:4      mul
+        4     1:2      add
+
+        """
+    let branch = listing("true || false")?
+    assert branch.contains("1     1:6      if.true 4\n") && branch.contains("3     1:6      check.bool\n")
+    let text = "\"a\\n\\\"\\t\\\\\""
+    assert listing(text)? == "0     1:1      text $text\n"
+    assert listing("fn twice(x) { x + x } twice")?.contains("fn twice/1 until 5")
+}
+
+test "a function reaches only what it uses" {
+    let program = compile("let a = 1; let b = 2; fn outer() { fn inner() { b } inner } outer()()")?
+    assert program.functions.len() == 3
+    assert program.functions[1].captures.len() == 1 && program.functions[2].captures.len() == 1
+    assert program.functions[1].captures[0].from is .Local(1)
+    assert program.functions[2].captures[0].from is .Captured(0)
+}

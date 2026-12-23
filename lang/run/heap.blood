@@ -1,0 +1,312 @@
+namespace spruce
+
+priv const NESTING_LIMIT: u64 = 64
+priv const FIRST_COLLECTION: u64 = 4_194_304
+priv const MEMORY_LIMIT: u64 = 268_435_456
+priv const BYTES_PER_STEP: u64 = 1024
+priv const ITEM_BYTES: u64 = 16
+priv const OBJECT_BYTES: u64 = 48
+
+priv struct Pool<T> {
+    items: Vec<T> = []
+    free: Vec<u64> = []
+    live: std.BitSet = std.BitSet.new()
+}
+
+priv fn Pool.add<T>(mut p: Pool<T>, move item: T) -> Ref {
+    if p.free.try_pop() is .Some(index) {
+        p.items[index] = item
+        return Ref { index }
+    }
+    p.items.push(item)
+    Ref { index: p.items.len() - 1 }
+}
+
+priv fn Pool.sweep<T: std.Default + std.Storable>(mut p: Pool<T>) {
+    p.free.clear()
+    for index in 0..p.items.len() {
+        if p.live.get(index) { continue }
+        p.items[index] = std.Default.default<T>()
+        p.free.push(index)
+    }
+    p.live.clear_all()
+}
+
+pub struct Heap {
+    priv texts: Pool<Text> = Pool {}
+    priv lists: Pool<List> = Pool {}
+    priv dicts: Pool<Dict> = Pool {}
+    priv closures: Pool<Closure> = Pool {}
+    priv cells: Pool<Value> = Pool {}
+    priv labels: Vec<str> = []
+    priv used: u64 = 0
+    priv touched: u64 = 0
+    priv collect_at: u64 = FIRST_COLLECTION
+}
+
+pub fn Heap.text(h: Heap, v: Value) -> view str fails { Fault } {
+    let .Text(r) = v else { fail .Expected("text") }
+    h.texts.items[r.index].text
+}
+
+pub fn Heap.items(h: Heap, v: Value) -> [Value] fails { Fault } {
+    let .List(r) = v else { fail .Expected("a list") }
+    h.lists.items[r.index].items
+}
+
+pub fn Heap.fields(h: Heap, v: Value) -> [Field] fails { Fault } {
+    let .Dict(r) = v else { fail .Expected("a dictionary") }
+    h.dicts.items[r.index].fields
+}
+
+pub fn Heap.key(h: Heap, field: Field) -> view str { h.texts.items[field.key.index].text }
+
+pub fn Heap.closure(h: Heap, r: Ref) -> view Closure { h.closures.items[r.index] }
+
+pub fn Heap.cell(h: Heap, r: Ref) -> Value { h.cells.items[r.index] }
+
+pub fn Heap.set_cell(mut h: Heap, r: Ref, value: Value) { h.cells.items[r.index] = value }
+
+priv fn Heap.reserve(mut h: Heap, bytes: u64) {
+    h.used += bytes + OBJECT_BYTES
+    h.touched += bytes
+}
+
+pub fn Heap.take_steps(mut h: Heap) -> u64 {
+    let steps = h.touched / BYTES_PER_STEP
+    h.touched = 0
+    steps
+}
+
+pub fn Heap.add_text(mut h: Heap, move text: str) -> Value {
+    h.reserve(text.len())
+    let scalars: u64 = 0
+    for i in 0..text.len() { if text.byte(i) & 192 != 128 { scalars += 1 } }
+    let shown = quoted_length(text)
+    .Text(h.texts.add(Text { text, scalars, shown }))
+}
+
+pub fn Heap.add_closure(mut h: Heap, function: u64, move captured: Vec<Ref>) -> Ref {
+    h.reserve(captured.len() * ITEM_BYTES)
+    h.closures.add(Closure { function, captured })
+}
+
+pub fn Heap.add_cell(mut h: Heap, value: Value) -> Ref {
+    h.reserve(0)
+    h.cells.add(value)
+}
+
+pub fn Heap.add_label(mut h: Heap, move label: str) { h.labels.push(label) }
+
+@derive(Copy)
+priv struct Extent { shown: u64, depth: u64 = 0 }
+
+priv fn Heap.extent(h: Heap, v: Value) -> Extent {
+    match v {
+        .Nil => Extent { shown: 3 },
+        .Flag(on) => Extent { shown: if on { 4 } else { 5 } },
+        .Integer(n) => Extent { shown: "$n".len() },
+        .Builtin(builtin) => Extent { shown: "<builtin >".len() + builtin.signature().name.len() },
+        .Closure(r) => Extent { shown: "<>".len() + h.labels[h.closure(r).function].len() },
+        .Text(r) => Extent { shown: h.texts.items[r.index].shown },
+        .List(r) => Extent { shown: h.lists.items[r.index].shown, depth: h.lists.items[r.index].depth },
+        .Dict(r) => Extent { shown: h.dicts.items[r.index].shown, depth: h.dicts.items[r.index].depth },
+    }
+}
+
+priv fn Extent.include(mut e: Extent, inner: Extent, what: str) fails { Fault } {
+    e.shown += inner.shown
+    e.depth = std.num.max(e.depth, inner.depth + 1)
+    if e.depth > NESTING_LIMIT { fail .TooDeep(what.clone()) }
+    if e.shown > TEXT_LIMIT { fail .TooLarge(what.clone()) }
+}
+
+pub fn Heap.add_list(mut h: Heap, move items: Vec<Value>) -> Value fails { Fault } {
+    let extent = Extent { shown: if items.is_empty() { 2 } else { items.len() * 2 }, depth: 1 }
+    for item in items { extent.include(h.extent(item), "list")? }
+    h.reserve(items.len() * ITEM_BYTES)
+    .List(h.lists.add(List { items, shown: extent.shown, depth: extent.depth }))
+}
+
+pub fn Heap.add_dict(mut h: Heap, move fields: Vec<Field>) -> Value fails { Fault } {
+    let separators = if fields.is_empty() { 0 } else { fields.len() * 4 - 2 }
+    let extent = Extent { shown: "dict {}".len() + separators, depth: 1 }
+    for field in fields {
+        extent.shown += h.texts.items[field.key.index].shown
+        extent.include(h.extent(field.value), "dictionary")?
+    }
+    h.reserve(fields.len() * ITEM_BYTES * 2)
+    .Dict(h.dicts.add(Dict { fields, shown: extent.shown, depth: extent.depth }))
+}
+
+pub fn Heap.sort_fields(h: Heap, mut fields: Vec<Field>) fails { Fault } {
+    fields.sort_by { a, b => std.text.cmp(h.key(a), h.key(b)) }
+    for i in 1..fields.len() {
+        if h.key(fields[i - 1]) == h.key(fields[i]) { fail .DuplicateKey(h.key(fields[i]).to_owned()) }
+    }
+}
+
+pub fn Heap.find(mut h: Heap, dict: Value, key: str) -> Result<u64, u64> fails { Fault } {
+    h.touched += key.len()
+    let fields = h.fields(dict)?
+    let at = fields.partition_point({ field => h.key(field) < key })
+    if at < fields.len() && h.key(fields[at]) == key { .Ok(at) } else { .Err(at) }
+}
+
+pub fn Heap.display(h: Heap, v: Value) -> str {
+    let out = ""
+    match v {
+        .Text(r) => out.push(h.texts.items[r.index].text),
+        _ => h.show(v, mut out),
+    }
+    out
+}
+
+pub fn Heap.show(h: Heap, v: Value, mut out: str) {
+    match v {
+        .Nil => out.push("nil"),
+        .Flag(on) => out.push_bool(on),
+        .Integer(n) => out.push_i64(n),
+        .Builtin(builtin) => out.push("<builtin ${builtin.signature().name}>"),
+        .Closure(r) => out.push("<${h.labels[h.closure(r).function]}>"),
+        .Text(r) => push_quoted(mut out, h.texts.items[r.index].text),
+        .List(r) => {
+            out.push("[")
+            for i in 0..h.lists.items[r.index].items.len() {
+                if i > 0 { out.push(", ") }
+                h.show(h.lists.items[r.index].items[i], mut out)
+            }
+            out.push("]")
+        },
+        .Dict(r) => {
+            out.push("dict {")
+            for i in 0..h.dicts.items[r.index].fields.len() {
+                if i > 0 { out.push(", ") }
+                let field = h.dicts.items[r.index].fields[i]
+                push_quoted(mut out, h.key(field))
+                out.push(": ")
+                h.show(field.value, mut out)
+            }
+            out.push("}")
+        },
+    }
+}
+
+pub fn Heap.equal(mut h: Heap, a: Value, b: Value) -> bool {
+    h.touched += std.num.min(h.extent(a).shown, h.extent(b).shown)
+    h.same(a, b)
+}
+
+priv fn Heap.same(h: Heap, a: Value, b: Value) -> bool {
+    match (a, b) {
+        (.Nil, .Nil) => true,
+        (.Flag(x), .Flag(y)) => x == y,
+        (.Integer(x), .Integer(y)) => x == y,
+        (.Builtin(x), .Builtin(y)) => x == y,
+        (.Closure(x), .Closure(y)) => x == y,
+        (.Text(x), .Text(y)) => x == y || h.texts.items[x.index].text == h.texts.items[y.index].text,
+        (.List(x), .List(y)) => {
+            let left: [Value] = h.lists.items[x.index].items
+            let right: [Value] = h.lists.items[y.index].items
+            if left.len() != right.len() { return false }
+            for i in 0..left.len() { if !h.same(left[i], right[i]) { return false } }
+            true
+        },
+        (.Dict(x), .Dict(y)) => {
+            let left: [Field] = h.dicts.items[x.index].fields
+            let right: [Field] = h.dicts.items[y.index].fields
+            if left.len() != right.len() { return false }
+            for i in 0..left.len() {
+                if h.key(left[i]) != h.key(right[i]) || !h.same(left[i].value, right[i].value) { return false }
+            }
+            true
+        },
+        _ => false,
+    }
+}
+
+pub struct Roots {
+    pub values: Vec<Value> = []
+    pub cells: Vec<Ref> = []
+}
+
+pub fn Heap.wants_collection(h: Heap) -> bool { h.used >= h.collect_at }
+
+pub fn Heap.collect(mut h: Heap, move roots: Roots) fails { Fault } {
+    h.used = 0
+    loop {
+        if roots.values.try_pop() is .Some(value) { h.mark(value, mut roots) }
+        else if roots.cells.try_pop() is .Some(cell) {
+            if h.cells.live.set(cell.index) { h.used += OBJECT_BYTES; roots.values.push(h.cell(cell)) }
+        } else { break }
+    }
+    h.texts.sweep()
+    h.lists.sweep()
+    h.dicts.sweep()
+    h.closures.sweep()
+    h.cells.sweep()
+    if h.used > MEMORY_LIMIT { fail .MemoryLimit }
+    h.collect_at = std.num.max(h.used * 2, FIRST_COLLECTION)
+}
+
+priv fn Heap.mark(mut h: Heap, value: Value, mut roots: Roots) {
+    match value {
+        .Text(r) => if h.texts.live.set(r.index) { h.used += h.texts.items[r.index].text.len() + OBJECT_BYTES },
+        .List(r) => if h.lists.live.set(r.index) {
+            h.used += h.lists.items[r.index].items.len() * ITEM_BYTES + OBJECT_BYTES
+            roots.values.append_copy(h.lists.items[r.index].items)
+        },
+        .Dict(r) => if h.dicts.live.set(r.index) {
+            h.used += h.dicts.items[r.index].fields.len() * ITEM_BYTES * 2 + OBJECT_BYTES
+            for field in h.dicts.items[r.index].fields {
+                roots.values.push(.Text(field.key))
+                roots.values.push(field.value)
+            }
+        },
+        .Closure(r) => if h.closures.live.set(r.index) {
+            h.used += h.closures.items[r.index].captured.len() * ITEM_BYTES + OBJECT_BYTES
+            roots.cells.append_copy(h.closures.items[r.index].captured)
+        },
+        _ => {},
+    }
+}
+
+pub fn Heap.next_item(mut h: Heap, over: Value, at: u64) -> Option<(Value, u64)> {
+    match over {
+        .List(r) => if h.lists.items[r.index].items.get_view(at) is .Some(item) { .Some((item.to_owned(), at + 1)) } else { .None },
+        .Dict(r) => if h.dicts.items[r.index].fields.get_view(at) is .Some(field) {
+            .Some((.Text(field.key), at + 1))
+        } else {
+            .None
+        },
+        .Text(r) => {
+            if at >= h.texts.items[r.index].text.len() { return .None }
+            let end = after_scalar(h.texts.items[r.index].text, at)
+            .Some((h.add_text(h.texts.items[r.index].text[at..end].clone()), end))
+        },
+        _ => .None,
+    }
+}
+
+pub fn Heap.adopt(mut h: Heap, other: Heap, v: Value) -> Value fails { Fault } {
+    match v {
+        .Text(_) => h.add_text(other.text(v)?.to_owned()),
+        .List(_) => {
+            let items: Vec<Value> = []
+            for item in other.items(v)? { items.push(h.adopt(other, item)?) }
+            h.add_list(move items)?
+        },
+        .Dict(_) => {
+            let fields: Vec<Field> = []
+            for field in other.fields(v)? {
+                let .Text(key) = h.adopt(other, .Text(field.key))? else { continue }
+                fields.push(Field { key, value: h.adopt(other, field.value)? })
+            }
+            h.add_dict(move fields)?
+        },
+        .Closure(r) => .Closure(h.add_closure(other.closure(r).function, [])),
+        _ => v,
+    }
+}
+
+pub fn Heap.shown_length(h: Heap, v: Value) -> u64 { h.extent(v).shown }

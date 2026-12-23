@@ -1,0 +1,87 @@
+namespace spruce
+
+fn offered(text: str, at: u64) -> Vec<str> {
+    let completion = complete(text, at) ?? { return ["none"] }
+    [candidate.detail.clone() for candidate in completion.candidates if candidate.offer is .Binding(_)]
+}
+
+fn hint(text: str) -> str {
+    let hint = call_hint(text, text.len()) ?? { return "none" }
+    "${hint.name}(${std.text.join(hint.forms[hint.form], ", ")}) ${hint.parameter}"
+}
+
+fn corrections(text: str) -> Vec<str> {
+    let problem = Names.of(Source.new("buffer", text.clone())).problem ?? { return [] }
+    spelling(text, problem)
+}
+
+test "completion sees the scope of an unfinished program" {
+    let text = "import route as trip; var cost=1; fn plan(day){for item in trip {"
+    assert offered(text, text.len()) == ["for item", "parameter day", "fn plan(day)", "var cost", "module trip"]
+    assert offered("let x=2; {let x=x+", 18) == ["let x"]
+    assert offered("let x=2; {let x=1; x}; ", 23) == ["let x"]
+    assert offered("let x=2; for x in x { x", 23) == ["for x"]
+    assert offered("let x=1; x + !!!", 10) == ["let x"]
+    assert offered("fn(x){ ", 7) == ["parameter x"]
+}
+
+test "completion prefers the nearest binding and hides a shadowed builtin" {
+    let text = "let rate=1; fn calc(range){var rate=2; ra"
+    let completion = complete(text, text.len()) ?? { fail Fault.Overflow }
+    assert [c.detail.clone() for c in completion.candidates] == ["var rate", "parameter range"]
+}
+
+test "completion replaces the whole word" {
+    let completion = complete("fn fare(x,n){x*n} farxxx", 21) ?? { fail Fault.Overflow }
+    assert completion.start == 18 && completion.end == 24
+    assert completion.candidates.len() == 1 && completion.candidates[0].detail == "fn fare(x, n)"
+}
+
+test "completion offers builtins and keywords, and nothing inside text or comments" {
+    let completion = complete("n", 1) ?? { fail Fault.Overflow }
+    assert [c.name.clone() for c in completion.candidates] == ["nil"]
+    assert (complete("", 0) ?? { fail Fault.Overflow }).candidates.len() == BUILTINS.len() + 6
+    assert offered("let cost=co", 11).is_empty()
+    for text in ["# pri", "let x=1; # hi", "\"x", "let ", "1ar", "fn f(ab", "missing; x"] {
+        assert complete(text, text.len()) is .None
+    }
+}
+
+test "a call hint follows the parser's nesting, not the commas" {
+    let text = "fn sum(a,b,c){a+b+c} sum([1,2], len([\"a,b\", \"c\"])"
+    assert hint(text) == "sum(a, b, c) 1"
+    assert hint(text[..text.len() - 1].clone()) == "len(value) 0"
+    assert hint("$text, ") == "sum(a, b, c) 2"
+    assert hint("fn f(head, tail){ f(head+1, ta") == "f(head, tail) 1"
+    assert hint("fn run(){false} run(") == "run() 0"
+    for text in ["fn f(", "let len=1; len(", "(fn(x){x})(", "len([])", "let n=1; (", "x(", "# len(", "len( # input"] {
+        assert hint(text) == "none"
+    }
+}
+
+test "range picks the shortest form that fits" {
+    assert hint("range(") == "range(stop) 0"
+    assert hint("range(0,") == "range(start, stop) 1"
+    assert hint("range(1,10, ") == "range(start, stop, step) 2"
+}
+
+test "every builtin names as many parameters as it takes" {
+    for builtin in BUILTINS {
+        let signature = builtin.signature()
+        assert [form.len() for form in builtin.forms()] == [n for n in signature.fewest..signature.most + 1]
+        assert Builtin.named(signature.name) == .Some(builtin)
+    }
+}
+
+test "corrections are one slip away, in scope and assignable" {
+    for slip in ["farr", "fae", "fares", "frae"] { assert corrections("let fare=2; $slip") == ["fare"] }
+    for word in ["faor", "fee", "f", "farther"] { assert corrections("let fare=2; $word").is_empty() }
+    assert corrections("let cat=1; let car=2; can") == ["car", "cat"]
+    assert corrections("{let fare=2; fare}; frae").is_empty()
+    assert corrections("let rate=2; {let rate=1; rtae}") == ["rate"]
+    assert corrections("ragne(3)") == ["range"]
+    assert corrections("rng e").is_empty() && corrections("let fare=;").is_empty()
+    assert corrections("var fare=2; frae=3;") == ["fare"]
+    assert corrections("var fare=2; {let fare=1; frae=3;}").is_empty()
+    assert corrections("let fare=2; frae=3;").is_empty() && corrections("ragne=3;").is_empty()
+}

@@ -1,0 +1,105 @@
+namespace spruce
+
+@derive(Copy, Eq)
+pub struct Ref { index: u64 }
+
+@derive(Copy, Default)
+pub enum Value {
+    @std.Default(default) Nil
+    Flag(bool)
+    Integer(i64)
+    Builtin(Builtin)
+    Text(Ref)
+    List(Ref)
+    Dict(Ref)
+    Closure(Ref)
+}
+
+@derive(Default)
+pub struct Text {
+    pub text: str
+    pub scalars: u64
+    shown: u64
+}
+
+@derive(Default)
+pub struct List {
+    pub items: Vec<Value>
+    shown: u64
+    depth: u64
+}
+
+@derive(Copy)
+pub struct Field {
+    pub key: Ref
+    pub value: Value
+}
+
+@derive(Default)
+pub struct Dict {
+    pub fields: Vec<Field>
+    shown: u64
+    depth: u64
+}
+
+@derive(Default)
+pub struct Closure {
+    pub function: u64
+    pub captured: Vec<Ref>
+}
+
+pub fn Value.integer(v: Value) -> i64 fails { Fault } {
+    let .Integer(n) = v else { fail .Expected("an integer") }
+    n
+}
+
+pub fn Value.flag(v: Value) -> bool fails { Fault } {
+    let .Flag(on) = v else { fail .Expected("a boolean") }
+    on
+}
+
+pub fn Value.type_name(v: Value) -> str {
+    match v {
+        .Nil => "nil",
+        .Flag(_) => "bool",
+        .Integer(_) => "int",
+        .Text(_) => "text",
+        .List(_) => "list",
+        .Dict(_) => "dict",
+        .Closure(_) | .Builtin(_) => "function",
+    }
+}
+
+pub fn quote(text: str) -> str {
+    let out = ""
+    push_quoted(mut out, text)
+    out
+}
+
+pub fn push_quoted(mut out: str, text: str) {
+    out.push("\"")
+    let start: u64 = 0
+    for i in 0..text.len() {
+        let escape = match text.byte(i) {
+            '\n' => "\\n",
+            '\r' => "\\r",
+            '\t' => "\\t",
+            '"' => "\\\"",
+            '\\' => "\\\\",
+            _ => continue,
+        }
+        out.push(text[start..i])
+        out.push(escape)
+        start = i + 1
+    }
+    out.push(text[start..])
+    out.push("\"")
+}
+
+priv fn quoted_length(text: str) -> u64 {
+    let length = text.len() + 2
+    for i in 0..text.len() {
+        if text.byte(i) is '\n' | '\r' | '\t' | '"' | '\\' { length += 1 }
+    }
+    length
+}

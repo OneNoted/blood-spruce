@@ -1,0 +1,147 @@
+namespace spruce
+
+fn load(files: [(str, str)]) -> Project fails { SyntaxError } {
+    let project = Project.new(files[0].0.clone())
+    while project.next() is .Some(wanted) {
+        let i = files.find_index({ file => file.0 == wanted.name }) ?? {
+            fail SyntaxError { at: wanted.at, mistake: .MissingModule(wanted.name.clone()) }
+        }
+        project.add("${wanted.name}.spr", files[i].1.clone())?
+    }
+    project
+}
+
+fn run_project(files: [(str, str)]) -> Machine fails { SyntaxError, Crash } {
+    let program = load(files)?.compile()?
+    let vm = Machine.new(program)
+    vm.run(program)?
+    vm
+}
+
+fn result(files: [(str, str)]) -> str fails { SyntaxError, Crash } {
+    let vm = run_project(files)?
+    vm.heap.display(vm.result())
+}
+
+fn refusal(files: [(str, str)]) -> Option<SyntaxError> {
+    try {
+        let _ = load(files)?.compile()?
+        .None
+    } catch {
+        error => .Some(error),
+    }
+}
+
+test "a module lists sibling imports, not comments or quoted text" {
+    let project = Project.new("journey")
+    project.add("journey.spr", "# import phantom;\nimport timetable;\nimport fares as fee;\nlet msg = \"import ghost;\"; fee")?
+    let imports = project.modules[0].imports.clone()
+    assert [item.module.clone() for item in imports] == ["timetable", "fares"]
+    assert [item.alias.clone() for item in imports] == ["timetable", "fee"]
+    assert imports[0].at == 25 && imports[1].alias_at == 52
+    assert project.next() is .Some(Wanted { name: "timetable", at: 25 })
+}
+
+test "imports must precede the body and have unique local names" {
+    for source in ["import;", "import x as ;", "import y", "import x as if;", "import a; import b as a;",
+        "import ../s;", "import \"file.spr\";", "let n=1; import t;", "fn f(){import t;}"] {
+        assert refusal([("bad", source.clone())]) is .Some(_)
+    }
+    assert load([("ok", "import util as a; import util as b;"), ("util", "")])?.modules.len() == 2
+    assert refusal([("bad", "import a; let a = 1;"), ("a", "")]) is .Some(SyntaxError { mistake: .NameTaken("a"), .. })
+}
+
+test "the dependency order visits a diamond only once" {
+    let project = load([
+        ("main", "import east; import west; import east as ferry;"), ("west", "import time;"), ("time", "7"),
+        ("east", "import time as clock;"),
+    ])?
+    assert [project.modules[i].name.clone() for i in project.order()?] == ["time", "east", "west", "main"]
+}
+
+test "cycles name only the closed path and the import that closes it" {
+    let files = [("main", "import east;"), ("east", "import tides;"), ("tides", "import east as e;")]
+    let .Some(error) = refusal(files) else { fail Fault.Overflow }
+    assert error.mistake.message() == "import cycle: east -> tides -> east"
+    assert load(files)?.sources.locate(error.at) == "tides.spr:1:8"
+    assert refusal([("solo", "import solo;")]) is .Some(SyntaxError { mistake: .ImportCycle(_), .. })
+}
+
+test "a module that was never loaded is an error at its import" {
+    let project = Project.new("main")
+    project.add("main.spr", "import cargo;")?
+    assert (try project.compile()) is .Err(SyntaxError { at: 7, mistake: .MissingModule("cargo") })
+}
+
+test "a project is limited to 64 modules and a mebibyte" {
+    let names = Project.new("x0")
+    for i in 0..64 { names.add("x$i.spr", if i < 63 { "import x${i + 1}; x${i + 1} + 1" } else { "1" })? }
+    assert names.next() is .None && names.order()?.len() == 64
+    let long = Project.new("x0")
+    for i in 0..63 { long.add("x$i.spr", "import x${i + 1};")? }
+    assert (try long.add("x63.spr", "import x64;")) is .Err(SyntaxError { mistake: .TooManyModules, .. })
+    let large = Project.new("main")
+    large.add("main.spr", "import big;")?
+    assert (try large.add("big.spr", std.text.repeat("#", TEXT_LIMIT))) is .Err(SyntaxError { mistake: .ProjectTooLong, .. })
+}
+
+test "aliases share a closure and private cells through a diamond" {
+    let vm = run_project([
+        ("main", "import east; import west; import east as ferry; [east(),west(),ferry()]"),
+        ("west", "import count; fn next() { count() } next"),
+        ("count", "print \"ready\"; var n=0; fn next() { n=n+1; n } next"),
+        ("east", "import count as next; next"),
+    ])?
+    assert vm.output == "ready\n"
+    assert vm.heap.display(vm.result()) == "[1, 2, 3]"
+}
+
+test "importers reach only the exported value" {
+    let rates = "let secret=25; dict {\"fare\":fn(n){n*secret}}"
+    assert result([("main", "import rates as r; r[\"fare\"](7)"), ("rates", rates.clone())])? == "175"
+    assert result([("main", "import rates; {let rates=7; rates}"), ("rates", rates.clone())])? == "7"
+    for source in ["import rates; secret", "import rates; rates=3;", "import rates; let rates=4; rates"] {
+        assert refusal([("main", source.clone()), ("rates", rates.clone())]) is .Some(_)
+    }
+    assert result([("app", "import a; import b; [a,b]"), ("a", "let x=2; x"), ("b", "let x=3; x")])? == "[2, 3]"
+}
+
+test "a crash is traced through the original files" {
+    let files = [
+        ("app", "import route;\nroute(0)"), ("route", "import fare;\nfn trip(n) { fare(n) } trip"),
+        ("fare", "fn ticket(n) {\n  100 / n\n} ticket"),
+    ]
+    let sources = load(files)?.sources
+    let text = try { run_project(files)?.output } catch {
+        SyntaxError { mistake, .. } => mistake.message(),
+        crash => sources.report(crash.problem()),
+    }
+    assert text == "fare.spr:2:7: division by zero\n  100 / n\n      ^\n  at ticket (route.spr:2:18)\n  at trip (app.spr:2:6)\n"
+}
+
+test "properties: random import graphs initialize each module once, after what it imports" {
+    verify.property(seed: 384, trials: 60) { mut t =>
+        let count = t.uint_span(2, 12)
+        let files: Vec<(str, str)> = [("m${count - 1}", "")]
+        let sums: Vec<i64> = []
+        for i in 0..count {
+            let imports = ""
+            let terms = "$i"
+            let sum = i.to_i64()
+            for j in 0..i {
+                if t.pick(3) != 0 { continue }
+                imports.push("import m$j as p$j; ")
+                terms.push(" + p$j")
+                sum += sums[j]
+            }
+            sums.push(sum)
+            files.push(("m$i", "$imports print $i; $terms"))
+        }
+        files[0] = files[count].clone()
+        let vm = run_project(files) ?? { return false }
+        let printed = vm.output.lines()
+        let ok = vm.result() is .Integer(n) && n == sums[count - 1] && printed[printed.len() - 1] == "${count - 1}"
+        for i in 0..printed.len() { for j in 0..i { if printed[i] == printed[j] { ok = false } } }
+        ok
+    }
+}

@@ -1,0 +1,146 @@
+namespace spruce
+
+pub const TEXT_LIMIT: u64 = 1_048_576
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Position {
+    pub line: u64
+    @std.Json(rename: "character") pub column: u64
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Range {
+    pub start: Position
+    pub end: Position
+}
+
+pub struct Source {
+    pub path: str
+    pub text: str
+    pub start: u64
+    priv lines: Vec<u64>
+}
+
+pub fn Source.new(move path: str, move text: str, start: u64 = 0) -> Source {
+    let lines = line_starts(text)
+    Source { path, text, start, lines }
+}
+
+priv fn line_starts(text: str) -> Vec<u64> {
+    let starts: Vec<u64> = [0]
+    let at: u64 = 0
+    while at < text.len() {
+        let c = text.byte(at)
+        at += 1
+        if c == '\r' && at < text.len() && text.byte(at) == '\n' { at += 1 }
+        if c == '\r' || c == '\n' { starts.push(at) }
+    }
+    starts
+}
+
+priv fn line_end(text: str, from: u64) -> u64 {
+    text.skip_bytes(from, { c => c != '\n' && c != '\r' })
+}
+
+priv fn utf16_units(lead: u8) -> u64 {
+    if lead & 192 == 128 { 0 } else if lead >= 240 { 2 } else { 1 }
+}
+
+pub fn Source.position(s: Source, at: u64) -> Position {
+    let line = s.lines.view_of().partition_point({ start => start <= at }) - 1
+    let start = s.lines[line]
+    let column: u64 = 0
+    for i in start..std.num.min(at, line_end(s.text, start)) { column += utf16_units(s.text.byte(i)) }
+    Position { line, column }
+}
+
+pub fn Source.range(s: Source, start: u64, end: u64) -> Range {
+    Range { start: s.position(start), end: s.position(end) }
+}
+
+pub fn Source.offset(s: Source, p: Position) -> Option<u64> {
+    if p.line >= s.lines.len() { return .None }
+    let at = s.lines[p.line]
+    let end = line_end(s.text, at)
+    let left = p.column
+    while at < end && left > 0 {
+        let units = utf16_units(s.text.byte(at))
+        if units > left { return .None }
+        left -= units
+        at = after_scalar(s.text, at)
+    }
+    .Some(at)
+}
+
+pub fn Source.line(s: Source, number: u64) -> view str {
+    let start = s.lines[number]
+    let line: view str = s.text[start..line_end(s.text, start)]
+    line
+}
+
+pub fn after_scalar(text: str, at: u64) -> u64 {
+    text.skip_bytes(at + 1, { c => c & 192 == 128 })
+}
+
+pub struct Site {
+    pub name: str
+    pub at: u64
+}
+
+pub struct Problem {
+    pub at: u64
+    pub message: str
+    pub trace: Vec<Site> = []
+}
+
+pub struct Sources { pub files: Vec<Source> = [] }
+
+pub fn Sources.size(s: Sources) -> u64 {
+    if s.files.is_empty() { return 0 }
+    let last = s.files[s.files.len() - 1]
+    last.start + last.text.len() + 1
+}
+
+pub fn Sources.find(s: Sources, at: u64) -> view Source {
+    let after = s.files.view_of().partition_point({ file => file.start <= at })
+    s.files[after - 1]
+}
+
+pub fn Sources.locate(s: Sources, at: u64) -> str {
+    let file = s.find(at)
+    let place = file.position(at - file.start)
+    "${file.path}:${place.line + 1}:${place.column + 1}"
+}
+
+pub fn Sources.locate_briefly(s: Sources, at: u64) -> str {
+    let place = s.locate(at)
+    if s.files.len() == 1 { place[s.files[0].path.len() + 1..].clone() } else { place }
+}
+
+pub fn pad(move text: str, width: u64) -> str {
+    let missing = width.saturating_sub(text.len())
+    text.push(std.text.repeat(" ", missing))
+    text
+}
+
+priv const TRACE_LINES: u64 = 8
+
+pub fn Sources.report(s: Sources, problem: Problem) -> str {
+    let file = s.find(problem.at)
+    let at = problem.at - file.start
+    let line = file.position(at).line
+    let out = "${s.locate(problem.at)}: ${problem.message}\n${file.line(line)}\n"
+    for i in file.lines[line]..at {
+        if file.text.byte(i) == '\t' { out.push("\t") }
+        else if utf16_units(file.text.byte(i)) > 0 { out.push(" ") }
+    }
+    out.push("^\n")
+    for i in 0..std.num.min(problem.trace.len(), TRACE_LINES) {
+        let caller = problem.trace[i]
+        out.push("  at ${caller.name} (${s.locate(caller.at)})\n")
+    }
+    if problem.trace.len() > TRACE_LINES {
+        out.push("  ... ${problem.trace.len() - TRACE_LINES} more calls\n")
+    }
+    out
+}

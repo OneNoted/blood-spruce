@@ -1,0 +1,106 @@
+namespace spruce
+
+fn named(text: str) -> Names { Names.of(Source.new("buffer", text.clone())) }
+
+fn seen_as(text: str) -> Vec<str> {
+    let names = named(text)
+    let seen: Vec<str> = []
+    for mention in names.mentions {
+        let mark = match mention.access { .Declare => "+", .Read => "", .Write => "=" }
+        seen.push(if mention.target is .Binding(id) { "$mark$id" } else { names.name(mention.target) })
+    }
+    seen
+}
+
+fn renamed(text: str, at: u64, name: str) -> Option<str> {
+    let source = Source.new("buffer", text.clone())
+    let names = Names.of(source)
+    let mention = names.find(at) ?? { return .None }
+    let edits = names.rename(source, mention.target, name) ?? { return .None }
+    let out = ""
+    let copied: u64 = 0
+    for edit in edits {
+        out.push(text[copied..edit.start])
+        out.push(edit.text)
+        copied = edit.end
+    }
+    out.push(text[copied..])
+    .Some(out)
+}
+
+test "names distinguish captures, writes, initializers and shadowing" {
+    assert seen_as("var x=0; fn f(){x=x+1; let x=x; x} [x,f()]") == ["+0", "+1", "=0", "0", "+3", "0", "3", "0", "1"]
+    assert seen_as("fn f(n){ if n==0 {return len([]);} f(n-1) } f(4)") == ["+0", "+2", "2", "len", "0", "2", "0"]
+    assert seen_as("import trips as t; import b; for t in t {print t;} b(1/0)") == ["+0", "+1", "+2", "0", "2", "1"]
+}
+
+test "a name is found from its first to its last byte" {
+    let names = named("let cap=2; # cap\n[cap,\"cap\"]")
+    for (at, found) in [(4u64, true), (6, true), (7, false), (13, false), (18, true), (23, false)] {
+        assert names.find(at).is_some() == found
+    }
+}
+
+test "mentions of a builtin stop where a scope shadows it" {
+    let names = named("let n=len([]); {let len=2; len}; [len, n]")
+    assert [mention.at for mention in names.mentions_of(.Builtin(.Len))] == [6, 34]
+    assert [mention.at for mention in names.mentions_of(.Binding(0))] == [4, 39]
+}
+
+test "descriptions name the kind of thing" {
+    let text = "import tide; let t=1; var v=2; fn add(a,b){ a+b } for i in [] {} add(range(3), v)"
+    let names = named(text)
+    let found: Vec<str> = []
+    for at in [7u64, 17, 26, 34, 38, 54, 69] {
+        let .Some(mention) = names.find(at) else { continue }
+        found.push(names.describe(mention.target))
+    }
+    assert found == ["module tide", "let t", "var v", "fn add(a, b)", "parameter a", "for i", "builtin range (1 to 3 arguments)"]
+}
+
+test "a syntax error leaves no names to act on" {
+    let names = named("let x = 1; x +")
+    assert names.mentions.is_empty() && names.problem is .Some(SyntaxError { at: 14, .. })
+}
+
+test "rename a captured local and leave shadowing and comments intact" {
+    let text = "let a=1; # a\nfn read(){a} {let a=\"a\";a}; [a,read()]"
+    let after = renamed(text, 4, "amount") ?? ""
+    assert after == "let amount=1; # a\nfn read(){amount} {let a=\"a\";a}; [amount,read()]"
+    assert eval(text)? == eval(after)?
+    assert renamed(text, 4, "a") == .Some(text)
+}
+
+test "reject both capture directions and shadowing a builtin call" {
+    assert renamed("let x=2; {let y=1;x+y}", 4, "y") is .None
+    assert renamed("let y=1; {let x=2;x+y}", 14, "y") is .None
+    for name in ["len", "fn", "3", "", "a;", "x ", "str#x", "é"] { assert renamed("let x=2; len([x])", 4, name) is .None }
+    assert renamed("let x=2; len([x])", 9, "size") is .None
+}
+
+test "rename import aliases locally without changing which file is loaded" {
+    let text = "import fare; import area as a; fare(a)"
+    assert renamed(text, 31, "cost") == .Some("import fare as cost; import area as a; cost(a)")
+    assert renamed(text, 28, "zone") == .Some("import fare; import area as zone; fare(zone)")
+}
+
+test "properties: renaming never changes what a program does" {
+    verify.property(seed: 32, trials: 120) { mut t =>
+        let lines: Vec<str> = ["let a = 1;", "var b = 2;", "let c = 3;"]
+        for _ in 0..t.uint_span(1, 8) {
+            let x = ["a", "b", "c"][t.pick(3)]
+            let y = ["a", "b", "c"][t.pick(3)]
+            lines.push(match t.pick(4) {
+                0 => "{ let $x = $y; print $x + $y; }",
+                1 => "print fn($x) { $x * 10 + $y }($y);",
+                2 => "b = b + $x;",
+                _ => "for $x in [$y, 9] { print $x - $y; }",
+            })
+        }
+        let text = std.text.join(lines, "\n")
+        let names = named(text)
+        let mention = names.mentions[t.pick(names.mentions.len())]
+        let after = renamed(text, mention.at, ["a", "b", "c", "d"][t.pick(4)]) ?? { return true }
+        (interpret(text) ?? { return false }).output == (interpret(after) ?? { return false }).output
+    }
+}

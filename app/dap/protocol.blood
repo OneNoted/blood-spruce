@@ -1,0 +1,196 @@
+namespace spruce.app
+
+@derive(std.Json)
+pub struct Request {
+    pub seq: u64
+    pub type: str
+    pub command: str
+    @std.Json(raw: true) pub arguments: str = "{}"
+}
+
+@derive(std.Json)
+pub struct Response {
+    pub seq: u64
+    pub type: str = "response"
+    pub command: str
+    pub request_seq: u64
+    pub success: bool
+    @std.Json(omit_empty: true) pub message: str = ""
+    @std.Json(raw: true, omit_empty: true) pub body: str = "{}"
+}
+
+@derive(std.Json)
+pub struct Event {
+    pub seq: u64 = 0
+    pub type: str = "event"
+    pub event: str
+    @std.Json(raw: true) pub body: str = "{}"
+}
+
+@derive(std.Json)
+pub struct InitializeArguments {
+    @std.Json(rename: "adapterID") pub adapter: str
+    @std.Json(rename: "pathFormat") pub path_format: str = "path"
+    @std.Json(rename: "linesStartAt1") pub lines_start_at_1: bool = true
+    @std.Json(rename: "columnsStartAt1") pub columns_start_at_1: bool = true
+}
+
+@derive(Copy, std.Json)
+pub struct AdapterCapabilities {
+    @std.Json(rename_all: "camelCase") pub supports_configuration_done_request: bool = true
+    pub supports_terminate_request: bool = true
+    pub supports_step_back: bool = true
+    pub supports_evaluate_for_hovers: bool = true
+    pub supports_exception_info_request: bool = true
+    pub supports_loaded_sources_request: bool = true
+    pub supports_breakpoint_locations_request: bool = true
+}
+
+@derive(std.Json)
+pub struct LaunchArguments {
+    @std.Json(rename_all: "camelCase") pub program: str
+    pub stop_on_entry: bool = false
+    pub no_debug: bool = false
+}
+
+@derive(std.Json)
+pub struct SourceDescription {
+    @std.Json(rename_all: "camelCase") pub name: str = ""
+    pub path: str = ""
+    pub source_reference: u64 = 0
+}
+
+@derive(std.Json)
+pub struct SourceArguments {
+    @std.Json(rename_all: "camelCase") pub source: SourceDescription = SourceDescription {}
+    pub source_reference: u64 = 0
+}
+
+@derive(std.Json)
+pub struct SourceBreakpoint {
+    @std.Json(rename_all: "camelCase") pub line: u64
+    pub column: Option<u64> = .None
+    pub condition: Option<str> = .None
+    pub hit_condition: Option<str> = .None
+    pub log_message: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct BreakpointsArguments {
+    pub source: SourceDescription
+    pub breakpoints: Vec<SourceBreakpoint> = []
+}
+
+@derive(std.Json)
+pub struct Breakpoint {
+    pub verified: bool
+    @std.Json(omit_empty: true) pub message: str = ""
+    pub line: Option<u64> = .None
+    pub column: Option<u64> = .None
+}
+
+@derive(std.Json)
+pub struct LocationsArguments {
+    @std.Json(rename_all: "camelCase") pub source: SourceDescription
+    pub line: u64
+    pub column: Option<u64> = .None
+    pub end_line: Option<u64> = .None
+    pub end_column: Option<u64> = .None
+}
+
+@derive(Copy, std.Json)
+pub struct BreakpointLocation {
+    pub line: u64
+    pub column: u64
+}
+
+@derive(Copy, std.Json)
+pub struct ThreadArguments { @std.Json(rename: "threadId") pub thread: u64 }
+
+@derive(Copy, std.Json)
+pub struct StackArguments {
+    @std.Json(rename_all: "camelCase") pub thread_id: u64
+    pub start_frame: u64 = 0
+    pub levels: u64 = 0
+}
+
+@derive(std.Json)
+pub struct FrameDescription {
+    pub id: u64
+    pub name: str
+    pub source: SourceDescription
+    pub line: u64
+    pub column: u64
+}
+
+@derive(Copy, std.Json)
+pub struct ScopesArguments { @std.Json(rename: "frameId") pub frame: u64 }
+
+@derive(std.Json)
+pub struct ScopeDescription {
+    @std.Json(rename_all: "camelCase") pub name: str
+    pub variables_reference: u64
+    pub named_variables: u64
+    pub expensive: bool = false
+}
+
+@derive(std.Json)
+pub struct VariablesArguments {
+    @std.Json(rename_all: "camelCase") pub variables_reference: u64
+    pub filter: str = ""
+    pub start: u64 = 0
+    pub count: u64 = 0
+}
+
+@derive(std.Json)
+pub struct VariableDescription {
+    @std.Json(rename_all: "camelCase") pub name: str
+    pub value: str
+    pub type: str
+    pub variables_reference: u64 = 0
+    pub named_variables: u64 = 0
+    pub indexed_variables: u64 = 0
+}
+
+@derive(std.Json)
+pub struct EvaluateArguments {
+    @std.Json(rename_all: "camelCase") pub expression: str
+    pub frame_id: Option<u64> = .None
+}
+
+@derive(std.Json)
+pub struct EvaluateResult {
+    @std.Json(rename_all: "camelCase") pub result: str
+    pub type: str
+    pub variables_reference: u64
+    pub named_variables: u64
+    pub indexed_variables: u64
+}
+
+@derive(std.Json)
+pub struct StoppedBody {
+    @std.Json(rename_all: "camelCase") pub reason: str
+    pub thread_id: u64 = 1
+    pub all_threads_stopped: bool = true
+    @std.Json(omit_empty: true) pub description: str = ""
+}
+
+@derive(std.Json)
+pub struct OutputBody {
+    pub category: str = "stdout"
+    pub output: str
+}
+
+@derive(std.Json)
+pub struct ExceptionDetails {
+    @std.Json(rename_all: "camelCase") pub message: str
+    pub stack_trace: str
+}
+
+@derive(std.Json)
+pub struct ExceptionBody {
+    @std.Json(rename_all: "camelCase") pub exception_id: str = "spruce.runtime"
+    pub description: str
+    pub break_mode: str = "unhandled"
+    pub details: ExceptionDetails
+}

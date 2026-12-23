@@ -1,0 +1,241 @@
+namespace spruce.app
+
+struct Client { adapter: Adapter, seq: u64 = 0 }
+
+fn Client.ask(mut c: Client, command: str, arguments: str = "{}") -> Vec<str> needs { std.sys.Fs } {
+    c.seq += 1
+    c.adapter.receive("{\"seq\":${c.seq},\"type\":\"request\",\"command\":\"$command\",\"arguments\":$arguments}")
+}
+
+fn Client.go(mut c: Client, command: str) -> Vec<str> needs { std.sys.Fs } { c.ask(command, "{\"threadId\":1}") }
+
+fn Client.refuses(mut c: Client, command: str, arguments: str = "{}") -> bool needs { std.sys.Fs } {
+    let replies = c.ask(command, arguments)
+    replies.len() == 1 && replies[0].contains("\"success\":false")
+}
+
+fn Client.number(mut c: Client, command: str, arguments: str, path: str) -> i64 needs { std.sys.Fs } {
+    let node = std.json.Value.parse(c.ask(command, arguments)[0]) ?? { return -1 }
+    let next = node.get("body") ?? { return -1 }
+    for step in path.split(".") {
+        let index: Option<u64> = try std.num.parse_u64(step)
+        next = if index is .Some(i) { next.at(i) ?? { return -1 } } else { next.get(step) ?? { return -1 } }
+    }
+    next.as_i64() ?? -1
+}
+
+const LEDGER: str = """
+    fn till(opening) {
+        var balance = opening;
+        fn post(amount) {
+            let next = balance + amount;
+            if next < 0 { return false; }
+            balance = next;
+            true
+        }
+        post
+    }
+
+    let register = till(60);
+    for charge in [-24, -45, 50, -17] {
+        if register(charge) {
+            print "posted";
+        } else {
+            print "declined";
+        }
+    }
+    """
+
+fn launched(script: str, more: str = ",\"stopOnEntry\":true") -> Client needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text("ledger.spr", script)?
+    let c = Client { adapter: Adapter.new() }
+    let hello = c.ask("initialize", "{\"adapterID\":\"spruce\",\"clientName\":\"tests\"}")
+    assert hello.len() == 1 && hello[0].contains("\"supportsStepBack\":true")
+    let launch = c.ask("launch", "{\"program\":\"ledger.spr\"$more}")
+    assert launch.len() == 2 && launch[1].contains("\"event\":\"initialized\"")
+    c
+}
+
+fn stopped(script: str, stop: str) -> Client needs { std.sys.Fs } fails { std.sys.IoError } {
+    let c = launched(script)?
+    let _ = c.ask("setBreakpoints", "{\"source\":{\"path\":\"ledger.spr\"},\"breakpoints\":[$stop]}")
+    let _ = c.ask("configurationDone")
+    let _ = c.go("continue")
+    c
+}
+
+test "replies and events share one sequence, request numbers stay their own" {
+    provide { std.sys.MemFs } {
+        let c = launched(LEDGER)?
+        c.seq = 11
+        let threads = c.ask("threads")
+        assert threads[0].starts_with("{\"seq\":4,") && threads[0].contains("\"request_seq\":12")
+        assert c.refuses("initialize", "{\"adapterID\":\"spruce\"}")
+        let bye = c.ask("disconnect")
+        assert bye[0].contains("\"success\":true") && bye[1].contains("\"event\":\"terminated\"")
+        assert c.adapter.stage == .Closed
+    }
+}
+
+test "malformed and premature requests leave the adapter ready" {
+    provide { std.sys.MemFs } {
+        let c = Client { adapter: Adapter.new() }
+        for message in ["{", "[]", "{\"seq\":2,\"command\":\"initialize\"}"] {
+            assert c.adapter.receive(message)[0].contains("\"success\":false")
+        }
+        assert c.refuses("launch") && c.refuses("initialize", "{\"pathFormat\":\"uri\",\"adapterID\":\"spruce\"}")
+        assert c.adapter.stage == .Fresh
+        let _ = c.ask("initialize", "{\"adapterID\":\"spruce\"}")
+        assert c.refuses("attach") && c.refuses("launch", "{\"program\":\"missing.spr\"}") && c.refuses("launch", "{}")
+        assert c.adapter.stage == .Ready
+        std.sys.write_text("fine.spr", "1")?
+        assert c.ask("launch", "{\"program\":\"fine.spr\"}").len() == 2 && c.refuses("launch", "{\"program\":\"fine.spr\"}")
+    }
+}
+
+test "a launch without stopping runs to the end" {
+    provide { std.sys.MemFs } {
+        let c = launched(LEDGER, "")?
+        let done = c.ask("configurationDone")
+        assert done.len() == 4 && done[1].contains("posted\\ndeclined\\nposted\\nposted\\n")
+        assert done[2].contains("\"exitCode\":0") && done[3].contains("\"event\":\"terminated\"")
+        assert c.adapter.stage == .Finished && c.refuses("next", "{\"threadId\":1}")
+        assert c.ask("terminate").len() == 1 && c.ask("disconnect").len() == 1
+    }
+}
+
+test "stepping forwards and backwards reports each stop" {
+    provide { std.sys.MemFs } {
+        let c = launched(LEDGER)?
+        assert c.refuses("stepIn", "{\"threadId\":1}")
+        assert c.ask("configurationDone")[1].contains("\"reason\":\"entry\"") && c.refuses("configurationDone")
+        assert c.refuses("next", "{\"threadId\":2}") && c.refuses("stepBack", "{\"threadId\":1}") && c.refuses("next")
+        assert c.go("next")[1].contains("\"reason\":\"step\"")
+        let steps = c.adapter.console.debugger.vm.steps
+        assert c.go("stepIn")[1].contains("\"reason\":\"step\"") && c.adapter.console.debugger.vm.steps > steps
+        assert c.go("stepBack")[1].contains("\"reason\":\"step\"") && c.adapter.console.debugger.vm.steps == steps
+        assert c.go("reverseContinue")[1].contains("\"reason\":\"entry\"")
+        let done = c.go("continue")
+        assert done.len() == 4 && done[0].contains("\"allThreadsContinued\":true")
+    }
+}
+
+test "breakpoints report where they landed and replace the earlier set" {
+    provide { std.sys.MemFs } {
+        let c = launched(LEDGER)?
+        let points = "[{\"line\":5,\"column\":3},{\"line\":11},{\"line\":14,\"condition\":\"true\"}]"
+        let placed = c.ask("setBreakpoints", "{\"source\":{\"path\":\"ledger.spr\"},\"breakpoints\":$points}")
+        assert placed[0].contains("{\"verified\":true,\"line\":5,\"column\":9}") && placed[0].count("\"verified\":false") == 2
+        let _ = c.ask("configurationDone")
+        assert c.go("continue")[1].contains("\"reason\":\"breakpoint\"")
+        assert c.ask("setBreakpoints", "{\"source\":{\"sourceReference\":1}}")[0].contains("\"breakpoints\":[]")
+        assert c.go("continue")[3].contains("terminated")
+    }
+}
+
+test "a client may count from zero and stop on the first statement" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("ledger.spr", LEDGER)?
+        let c = Client { adapter: Adapter.new() }
+        let _ = c.ask("initialize", "{\"adapterID\":\"spruce\",\"linesStartAt1\":false,\"columnsStartAt1\":false}")
+        let _ = c.ask("launch", "{\"program\":\"ledger.spr\"}")
+        let placed = c.ask("setBreakpoints", "{\"source\":{\"path\":\"ledger.spr\"},\"breakpoints\":[{\"line\":0,\"column\":0}]}")
+        assert placed[0].contains("{\"verified\":true,\"line\":0,\"column\":0}")
+        assert c.refuses("setBreakpoints", "{\"source\":{\"path\":\"ledger.spr\"},\"breakpoints\":\"invalid\"}")
+        assert c.ask("configurationDone")[1].contains("\"reason\":\"breakpoint\"")
+        assert c.adapter.console.debugger.vm.steps == 0
+    }
+}
+
+test "sources and stop locations are limited to the launched program" {
+    provide { std.sys.MemFs } {
+        let c = launched(LEDGER)?
+        assert c.ask("loadedSources")[0].contains("{\"name\":\"ledger.spr\",\"path\":\"ledger.spr\",\"sourceReference\":1}")
+        assert c.ask("source", "{\"sourceReference\":1}")[0].contains("fn till(opening)")
+        assert c.refuses("source", "{\"source\":{\"path\":\"other.spr\"},\"sourceReference\":0}")
+        let places = c.ask("breakpointLocations", "{\"source\":{\"path\":\"ledger.spr\"},\"line\":5,\"endLine\":6}")
+        assert places[0].contains("[{\"line\":5,\"column\":9},{\"line\":5,\"column\":23},{\"line\":6,\"column\":9}]")
+    }
+}
+
+test "scopes keep locals apart from captures and expire at the next stop" {
+    provide { std.sys.MemFs } {
+        let c = stopped(LEDGER, "{\"line\":5}")?
+        let trace = c.ask("stackTrace", "{\"threadId\":1,\"levels\":1}")[0].clone()
+        assert trace.contains("\"totalFrames\":2") && trace.contains("\"name\":\"post\"") && !trace.contains("<script>")
+        assert c.ask("stackTrace", "{\"threadId\":1,\"startFrame\":1}")[0].contains("\"line\":14")
+        assert c.ask("stackTrace", "{\"threadId\":1,\"startFrame\":9}")[0].contains("\"stackFrames\":[]")
+        let frame = c.number("stackTrace", "{\"threadId\":1}", "stackFrames.0.id")
+        let locals = c.number("scopes", "{\"frameId\":$frame}", "scopes.0.variablesReference")
+        let captures = c.number("scopes", "{\"frameId\":$frame}", "scopes.1.variablesReference")
+        let names = c.ask("variables", "{\"variablesReference\":$locals}")
+        assert names[0].contains("\"name\":\"next\",\"value\":\"36\",\"type\":\"int\"") && !names[0].contains("balance")
+        assert c.ask("variables", "{\"variablesReference\":$captures}")[0].contains("\"name\":\"balance\",\"value\":\"60\"")
+        assert c.refuses("scopes", "{\"frameId\":$locals}") && c.refuses("scopes", "{\"frameId\":0}")
+        assert c.refuses("variables", "{\"variablesReference\":$frame}")
+        let _ = c.go("continue")
+        assert c.refuses("scopes", "{\"frameId\":$frame}") && c.refuses("variables", "{\"variablesReference\":$captures}")
+        let _ = c.go("reverseContinue")
+        assert c.refuses("variables", "{\"variablesReference\":$locals}")
+    }
+}
+
+test "evaluate uses the innermost frame unless another is named" {
+    provide { std.sys.MemFs } {
+        let c = stopped(LEDGER, "{\"line\":5}")?
+        let caller = c.number("stackTrace", "{\"threadId\":1}", "stackFrames.1.id")
+        let here = c.ask("evaluate", "{\"expression\":\"next - balance\",\"context\":\"hover\"}")
+        assert here[0].contains("\"result\":\"-24\",\"type\":\"int\"")
+        assert c.ask("evaluate", "{\"frameId\":$caller,\"expression\":\"charge * 2\"}")[0].contains("\"result\":\"-48\"")
+        assert c.refuses("evaluate", "{\"expression\":\"nothing\"}") && c.refuses("exceptionInfo", "{\"threadId\":1}")
+        let _ = c.go("continue")
+        assert c.refuses("evaluate", "{\"frameId\":$caller,\"expression\":\"charge\"}")
+    }
+}
+
+test "a crash is a stop that can be inspected and rewound" {
+    provide { std.sys.MemFs } {
+        let c = launched("fn bad(n){\n  42/n\n}\nbad(0)", "")?
+        let crash = c.ask("configurationDone")
+        assert crash[1].contains("\"reason\":\"exception\"") && crash[1].contains("division by zero")
+        let info = c.go("exceptionInfo")
+        assert info[0].contains("\"breakMode\":\"unhandled\"") && info[0].contains("bad at ledger.spr:2:5")
+        assert c.ask("evaluate", "{\"expression\":\"n==0\"}")[0].contains("\"result\":\"true\",\"type\":\"bool\"")
+        assert c.refuses("continue", "{\"threadId\":1}")
+        assert c.go("stepBack")[1].contains("\"reason\":\"step\"") && c.refuses("exceptionInfo", "{\"threadId\":1}")
+        assert c.go("stepOut")[1].contains("\"reason\":\"exception\"")
+    }
+}
+
+test "values expand level by level and page by page" {
+    provide { std.sys.MemFs } {
+        let c = stopped("let v=dict {\"z\":7,\"a\":[12,34,56]};\nprint 1;\nv", "{\"line\":2}")?
+        let top = c.number("evaluate", "{\"expression\":\"v\"}", "variablesReference")
+        let list = c.number("variables", "{\"variablesReference\":$top}", "variables.0.variablesReference")
+        let page = c.ask("variables", "{\"variablesReference\":$list,\"filter\":\"indexed\",\"start\":1,\"count\":1}")
+        assert page[0].contains("[{\"name\":\"[1]\",\"value\":\"34\",\"type\":\"int\",\"variablesReference\":0,")
+        assert c.ask("variables", "{\"variablesReference\":$list,\"filter\":\"named\"}")[0].contains("\"variables\":[]")
+        let _ = c.go("next")
+        assert c.refuses("variables", "{\"variablesReference\":$top}") && c.refuses("variables", "{\"variablesReference\":$list}")
+    }
+}
+
+test "a large list expands through ranges that keep their indices" {
+    provide { std.sys.MemFs } {
+        let c = stopped("let numbers=range(2049);\nnumbers", "{\"line\":2}")?
+        let all = c.number("evaluate", "{\"expression\":\"numbers\"}", "variablesReference")
+        assert c.number("evaluate", "{\"expression\":\"numbers\"}", "indexedVariables") == 2049
+        let last = c.number("variables", "{\"variablesReference\":$all}", "variables.8.variablesReference")
+        assert c.ask("variables", "{\"variablesReference\":$last}")[0].contains("\"name\":\"[2048]\",\"value\":\"2048\"")
+        assert c.ask("variables", "{\"variablesReference\":$all,\"start\":2048,\"count\":2}")[0].contains("\"name\":\"[2048]\"")
+    }
+}
+
+test "previews cut long values between characters" {
+    let vm = spruce.Machine.new(spruce.Program.new())
+    let boats = vm.heap.add_text(std.text.repeat("⛵", 250))
+    let long = preview(vm.heap, boats)
+    assert long.len() < 450 && long.starts_with("\"⛵") && long.ends_with("⛵…\"")
+    let short = vm.heap.add_text("a\nb")
+    assert preview(vm.heap, short) == "\"a\\nb\""
+}

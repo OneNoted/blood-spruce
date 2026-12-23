@@ -1,0 +1,59 @@
+namespace spruce
+
+pub enum Fault {
+    DivisionByZero
+    Overflow
+    Expected(str)
+    IntegerRange
+    OutOfRange { index: i64, length: u64 }
+    MissingKey(str)
+    DuplicateKey(str)
+    TooLarge(str)
+    TooDeep(str)
+    Arity { name: str, fewest: u64, most: u64, given: u64 }
+    ZeroStep
+    LongRange
+    EmptyDelimiter
+    BadJson { at: u64, expected: str }
+    FractionalJson(str)
+    FunctionInJson
+    PrintingFilter
+    CallLimit
+    StepLimit
+    MemoryLimit
+}
+
+pub struct Crash {
+    pub at: u64
+    pub fault: Fault
+    pub trace: Vec<Site> = []
+}
+
+pub fn Crash.problem(c: Crash) -> Problem {
+    Problem { at: c.at, message: c.fault.message(), trace: c.trace.clone() }
+}
+
+pub fn Fault.message(f: Fault) -> str {
+    match f {
+        .DivisionByZero => "division by zero",
+        .Overflow => "integer overflow",
+        .Expected(what) => "expected $what",
+        .IntegerRange => "integer out of range",
+        .OutOfRange { index, length } => "index $index out of range for length $length",
+        .MissingKey(key) => "missing key ${quote(key)}",
+        .DuplicateKey(key) => "duplicate key ${quote(key)}",
+        .TooLarge(what) => "$what exceeds 1 MiB",
+        .TooDeep(what) => "$what nested too deeply",
+        .Arity { name, fewest, most, given } => "$name expects ${argument_count(fewest, most)}, got $given",
+        .ZeroStep => "range has a zero step",
+        .LongRange => "range exceeds $RANGE_LIMIT elements",
+        .EmptyDelimiter => "empty delimiter",
+        .BadJson { at, expected } => "JSON byte $at: expected $expected",
+        .FractionalJson(text) => "expected a JSON integer, found $text",
+        .FunctionInJson => "cannot encode a function in JSON",
+        .PrintingFilter => "a filter must return a value without printing",
+        .CallLimit => "call limit reached",
+        .StepLimit => "instruction limit reached",
+        .MemoryLimit => "memory limit reached",
+    }
+}

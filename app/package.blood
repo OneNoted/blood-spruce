@@ -1,0 +1,8 @@
+Package {
+    name: "spruce.app"
+    entry: "spruce.app.main"
+    deps: [
+        Dep { name: "spruce" }
+        Dep { name: "jsonrpc", source: .Blood }
+    ]
+}

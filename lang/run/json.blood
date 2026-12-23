@@ -1,0 +1,71 @@
+namespace spruce
+
+pub fn Heap.parse_json(mut h: Heap, text: str) -> Value fails { Fault } {
+    h.touched += text.len()
+    let document = try { std.json.Value.parse(text)? } catch {
+        std.json.Bad { at, expected, .. } => fail .BadJson { at, expected },
+    }
+    h.from_json(document, 0)?
+}
+
+priv fn Heap.from_json(mut h: Heap, node: std.json.Value, depth: u64) -> Value fails { Fault } {
+    if depth > NESTING_LIMIT { fail .TooDeep("JSON") }
+    match node {
+        .Null => .Nil,
+        .Bool(on) => .Flag(on),
+        .Number(number) => {
+            let n = try { std.num.parse_i64(number.text)? } catch {
+                std.Malformed { .. } => fail .FractionalJson(number.text.clone()),
+                std.Overflow => fail .IntegerRange,
+            }
+            .Integer(n)
+        },
+        .Str(text) => h.add_text(text.clone()),
+        .List(nodes) => {
+            let items: Vec<Value> = []
+            for i in 0..nodes.len() { items.push(h.from_json(nodes.get(i), depth + 1)?) }
+            h.add_list(move items)?
+        },
+        .Object { keys, values } => {
+            let fields: Vec<Field> = []
+            for i in 0..keys.len() {
+                let .Text(key) = h.add_text(keys.get(i).clone()) else { continue }
+                fields.push(Field { key, value: h.from_json(values.get(i), depth + 1)? })
+            }
+            h.sort_fields(mut fields)?
+            h.add_dict(move fields)?
+        },
+    }
+}
+
+pub fn Heap.to_json(mut h: Heap, v: Value) -> str fails { Fault } {
+    let out = std.json.Writer.new()
+    h.write_json(v, mut out)?
+    let text = out.finish()
+    h.touched += text.len()
+    text
+}
+
+priv fn Heap.write_json(h: Heap, v: Value, mut out: std.json.Writer) fails { Fault } {
+    match v {
+        .Nil => out.null(),
+        .Flag(on) => out.bool(on),
+        .Integer(n) => out.i64(n),
+        .Text(_) => out.str(h.text(v)?),
+        .List(_) => {
+            out.begin_array()
+            for item in h.items(v)? { h.write_json(item, mut out)? }
+            out.end_array()
+        },
+        .Dict(_) => {
+            out.begin_object()
+            for field in h.fields(v)? {
+                out.key(h.key(field))
+                h.write_json(field.value, mut out)?
+            }
+            out.end_object()
+        },
+        .Closure(_) | .Builtin(_) => fail .FunctionInJson,
+    }
+    if out.len() > TEXT_LIMIT { fail .TooLarge("JSON") }
+}

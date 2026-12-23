@@ -1,0 +1,169 @@
+namespace spruce.app
+
+@derive(cli.Command)
+@cli.Command(name: "spruce", about: "A small scripting language with a debugger that can run backwards")
+pub enum Command {
+    @cli.Command(help: "Run a script")
+    Run { script: Script }
+    @cli.Command(help: "Evaluate code and show its result")
+    Eval { snippet: Snippet }
+    @cli.Command(help: "Compile a script without running it")
+    Check { script: File }
+    @cli.Command(help: "Pass a JSON document through the function a script returns")
+    Filter { filter: Filter }
+    @cli.Command(help: "Step through a script, forwards and backwards")
+    Debug { session: Debugging }
+    @cli.Command(help: "Count the instructions each function executes")
+    Profile { script: Script }
+    @cli.Command(help: "List the modules a script imports, in the order they run")
+    Deps { script: File }
+    @cli.Command(help: "Show the bytecode of some code")
+    Disasm { snippet: Snippet }
+    @cli.Command(help: "Show the tokens of some code")
+    Tokens { snippet: Snippet }
+    @cli.Command(help: "Serve an editor over the Language Server Protocol")
+    Lsp
+    @cli.Command(help: "Serve an editor over the Debug Adapter Protocol")
+    Dap
+}
+
+@derive(cli.Command)
+pub struct File {
+    @cli.Command(positional: true, value_name: "FILE", help: "A .spr script") file: str
+}
+
+@derive(cli.Command)
+pub struct Script {
+    @cli.Command(positional: true, value_name: "FILE", help: "A .spr script") file: str
+    @cli.Command(value_name: "N", default: "100000000", help: "Stop after N instructions") steps: u64
+}
+
+@derive(cli.Command)
+pub struct Snippet {
+    @cli.Command(positional: true, value_name: "CODE", allow_hyphen_values: true, help: "Code in quotes, or a .spr file")
+    code: str
+    @cli.Command(value_name: "N", default: "100000000", help: "Stop after N instructions") steps: u64
+}
+
+@derive(cli.Command)
+pub struct Filter {
+    @cli.Command(positional: true, value_name: "SCRIPT", help: "A script whose last value is a function") script: str
+    @cli.Command(positional: true, value_name: "DATA", default: "-", help: "A JSON file, or - for standard input")
+    data: str
+    @cli.Command(value_name: "N", default: "100000000", help: "Stop after N instructions") steps: u64
+}
+
+@derive(cli.Command)
+pub struct Debugging {
+    @cli.Command(positional: true, value_name: "FILE", help: "A .spr script") file: str
+    @cli.Command(positional: true, value_name: "COMMAND", help: "Debugger commands; without any, they are read from standard input")
+    commands: Vec<str>
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { respond(std.os.args()) }
+
+pub fn respond(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
+    let command = try { cli.parse<Command>(args)? } catch { usage => return cli.report(usage) }
+    try { perform(command)? } catch {
+        Failure { message } => {
+            std.sys.Stdio.eprintln(message.trim_end())
+            1
+        },
+        std.sys.IoError { kind, .. } => {
+            if kind != .BrokenPipe { std.sys.Stdio.eprintln("cannot write the output: ${kind.message()}") }
+            1
+        },
+    }
+}
+
+priv fn perform(command: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { Failure, std.sys.IoError } {
+    match command {
+        .Run(script) => { let _ = run(open(script.file)?, script.steps)? },
+        .Eval(snippet) => {
+            let vm = run(open_snippet(snippet.code)?, snippet.steps)?
+            say("${vm.heap.display(vm.result())}\n")?
+        },
+        .Check(script) => {
+            let _ = compile(open(script.file)?)?
+            say("ok\n")?
+        },
+        .Filter(filter) => say(filtered(filter)?)?,
+        .Debug(session) => return debug(open(session.file)?, session.commands)?,
+        .Profile(script) => say(profiled(open(script.file)?, script.steps)?)?,
+        .Deps(script) => say(dependencies(open(script.file)?)?)?,
+        .Disasm(snippet) => {
+            let project = open_snippet(snippet.code)?
+            say(compile(project)?.listing(project.sources))?
+        },
+        .Tokens(snippet) => say(tokens(open_snippet(snippet.code)?))?,
+        .Lsp => return serve_editor()?,
+        .Dap => return serve_debugger()?,
+    }
+    0
+}
+
+pub fn say(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out(text)? }
+
+priv const FLUSH_AT: u64 = 65_536
+
+priv fn run(project: spruce.Project, steps: u64) -> spruce.Machine needs { std.sys.Stdio } fails { Failure, std.sys.IoError } {
+    let program = compile(project)?
+    let vm = spruce.Machine.new(program, steps)
+    while !vm.finished(program) {
+        try { vm.step(program)? } catch {
+            crash => {
+                say(vm.output)?
+                fail refuse(project, crash.problem())
+            },
+        }
+        if vm.output.len() >= FLUSH_AT { say(vm.take_output())? }
+    }
+    say(vm.take_output())?
+    vm
+}
+
+priv fn profiled(project: spruce.Project, steps: u64) -> str fails { Failure } {
+    let program = compile(project)?
+    let profile = try { program.profile(steps)? } catch { crash => fail refuse(project, crash.problem()) }
+    profile.table(program, project.sources)
+}
+
+priv fn filtered(filter: Filter) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    let project = open(filter.script)?
+    let program = compile(project)?
+    let from_stdin = filter.data == "-"
+    let json = if from_stdin { read_input()? } else { read(filter.data, spruce.TEXT_LIMIT)? }
+    try { "${program.filter(json, filter.steps)?}\n" } catch {
+        spruce.Crash { at, fault, trace } => fail refuse(project, spruce.Problem { at, message: fault.message(), trace }),
+        fault => fail Failure { message: "${if from_stdin { "standard input" } else { filter.data }}: ${fault.message()}" },
+    }
+}
+
+priv fn dependencies(project: spruce.Project) -> str fails { Failure } {
+    let order = try { project.order()? } catch { e => fail refuse(project, e.problem()) }
+    let out = ""
+    for i in 0..order.len() {
+        let imports = [
+            if import.alias == import.module { import.module.clone() } else { "${import.module} as ${import.alias}" }
+            for import in project.modules[order[i]].imports
+        ]
+        out.push("${i + 1} ${project.sources.files[order[i]].path}")
+        if !imports.is_empty() { out.push(" <- ${std.text.join(imports, ", ")}") }
+        out.push("\n")
+    }
+    out
+}
+
+priv fn tokens(project: spruce.Project) -> str {
+    let out = ""
+    for file in project.sources.files {
+        let scanned = spruce.scan(file) ?? { continue }
+        for token in scanned.tokens {
+            let text = file.text[token.at - file.start..token.end - file.start].clone()
+            let place = spruce.pad(project.sources.locate_briefly(token.at), 8)
+            out.push("$place ${spruce.pad(token.kind.group(), 8)} $text".trim_end())
+            out.push("\n")
+        }
+    }
+    out
+}

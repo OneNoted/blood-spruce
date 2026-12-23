@@ -1,0 +1,171 @@
+namespace spruce.app
+
+priv fn wrong_params(message: str) -> jsonrpc.RpcError { jsonrpc.RpcError.invalid_params(message.clone()) }
+
+priv fn Desk.document(d: Desk, uri: str) -> view Document fails { jsonrpc.RpcError } {
+    let index = d.place_of(uri) ?? { fail wrong_params("the document is not open") }
+    d.documents[index]
+}
+
+pub fn Desk.answer(d: Desk, method: str, req: jsonrpc.RequestView, mut out: jsonrpc.ResultWriter) fails { jsonrpc.RpcError } {
+    match method {
+        "textDocument/documentLink" => out.value(d.links(d.document(req.decode_params<DocumentParams>()?.document.uri)?)),
+        "textDocument/documentSymbol" => out.value(d.document(req.decode_params<DocumentParams>()?.document.uri)?.symbols()),
+        "textDocument/codeAction" => {
+            let params = req.decode_params<ActionParams>()?
+            out.value(d.document(params.document.uri)?.fixes(params)?)
+        },
+        "textDocument/completion" | "textDocument/signatureHelp" | "textDocument/definition" | "textDocument/hover"
+            | "textDocument/references" | "textDocument/documentHighlight" | "textDocument/prepareRename"
+            | "textDocument/rename" => d.at_position(method, req.decode_params<PositionParams>()?, mut out)?,
+        _ => fail jsonrpc.RpcError.method_not_found(),
+    }
+}
+
+priv fn Desk.at_position(d: Desk, method: str, params: PositionParams, mut out: jsonrpc.ResultWriter) fails { jsonrpc.RpcError } {
+    let document = d.document(params.text_document.uri)?
+    let at = document.source.offset(params.position) ?? { fail wrong_params("there is no such position") }
+    match method {
+        "textDocument/completion" => return out.value(document.completions(at)),
+        "textDocument/signatureHelp" => return out.value(document.signature_help(at)),
+        "textDocument/definition" => if d.imported(document, at) is .Some(location) { return out.value(location) },
+        _ => {},
+    }
+    let mention = document.names.find(at) ?? { return out.null() }
+    let names: view spruce.Names = document.names
+    match method {
+        "textDocument/hover" => out.value(Hover {
+            contents: Markup { value: names.describe(mention.target) }, range: document.mentioned(mention),
+        }),
+        "textDocument/references" => out.value([
+            Location { uri: document.uri.clone(), range: document.mentioned(other) }
+            for other in names.mentions_of(mention.target)
+            if params.context.include_declaration || other.access != .Declare
+        ]),
+        "textDocument/documentHighlight" => out.value([
+            Highlight { range: document.mentioned(other), kind: if other.access == .Read { 2 } else { 3 } }
+            for other in names.mentions_of(mention.target)
+        ]),
+        "textDocument/rename" => out.value(document.rename(mention.target, params.new_name)?),
+        _ => {
+            let .Binding(id) = mention.target else { return out.null() }
+            if method == "textDocument/prepareRename" { return out.value(document.mentioned(mention)) }
+            let at = names.declared_at(id)
+            let range = document.source.range(at, at + names.name(mention.target).len())
+            out.value(Location { uri: document.uri.clone(), range })
+        },
+    }
+}
+
+priv fn Document.mentioned(d: Document, mention: spruce.Mention) -> spruce.Range {
+    d.source.range(mention.at, mention.at + d.names.name(mention.target).len())
+}
+
+priv fn Document.edit(d: Document, move edits: Vec<TextEdit>) -> WorkspaceEdit {
+    let changes: Map<str, Vec<TextEdit>> = Map.new()
+    let _ = changes.insert(d.uri.clone(), edits)
+    WorkspaceEdit { changes }
+}
+
+priv fn Document.rename(d: Document, target: spruce.Target, name: str) -> WorkspaceEdit fails { jsonrpc.RpcError } {
+    if name.is_empty() { fail wrong_params("missing newName") }
+    let edits = try { d.names.rename(d.source, target, name)? } catch {
+        e => fail jsonrpc.RpcError.new(REQUEST_FAILED, e.message()),
+    }
+    d.edit([TextEdit { range: d.source.range(e.start, e.end), text: e.text.clone() } for e in edits])
+}
+
+priv fn Document.symbols(d: Document) -> Vec<SymbolInformation> {
+    let symbols: Vec<SymbolInformation> = []
+    for mention in d.names.mentions {
+        let .Binding(id) = mention.target else { continue }
+        if mention.access != .Declare { continue }
+        let kind: u64 = match d.names.role(id) {
+            .Import | .Alias => 2,
+            .Function => 12,
+            .Var => 13,
+            .Let => 14,
+            .Parameter | .Iterator => continue,
+        }
+        let location = Location { uri: d.uri.clone(), range: d.mentioned(mention) }
+        symbols.push(SymbolInformation { name: d.names.name(mention.target), kind, location })
+    }
+    symbols
+}
+
+priv fn Document.completions(d: Document, at: u64) -> Vec<CompletionItem> {
+    let completion = spruce.complete(d.source.text, at) ?? { return [] }
+    let range = d.source.range(completion.start, completion.end)
+    let items: Vec<CompletionItem> = []
+    for candidate in completion.candidates {
+        let kind: u64 = match candidate.offer {
+            .Binding(.Function) | .Builtin => 3,
+            .Binding(.Import | .Alias) => 9,
+            .Binding(.Let) => 21,
+            .Binding(_) => 6,
+            .Keyword => 14,
+        }
+        let text_edit = TextEdit { range, text: candidate.name.clone() }
+        items.push(CompletionItem { label: candidate.name.clone(), kind, detail: candidate.detail.clone(), text_edit })
+    }
+    items
+}
+
+priv fn Document.signature_help(d: Document, at: u64) -> Option<SignatureHelp> {
+    let hint = spruce.call_hint(d.source.text, at)?
+    let signatures: Vec<SignatureInformation> = []
+    for form in hint.forms {
+        let parameters = [ParameterInformation { label: name.clone() } for name in form]
+        signatures.push(SignatureInformation { label: "${hint.name}(${std.text.join(form, ", ")})", parameters })
+    }
+    .Some(SignatureHelp { signatures, active_signature: hint.form, active_parameter: hint.parameter })
+}
+
+priv fn Document.fixes(d: Document, params: ActionParams) -> Vec<CodeAction> fails { jsonrpc.RpcError } {
+    let start = d.source.offset(params.range.start) ?? { fail wrong_params("there is no such range") }
+    let end = d.source.offset(params.range.end) ?? { fail wrong_params("there is no such range") }
+    if start > end { fail wrong_params("the range ends before it starts") }
+    let problem = d.names.problem.clone() ?? { return [] }
+    let .UnknownName { name, .. } = problem.mistake else { return [] }
+    if params.context.only is .Some(kinds) && !kinds.contains("quickfix") { return [] }
+    let past = problem.at + name.len()
+    if start >= past || end < problem.at { return [] }
+    let range = d.source.range(problem.at, past)
+    let choices = spruce.spelling(d.source.text, problem)
+    [CodeAction {
+        title: "Change '$name' to '$choice'", is_preferred: choices.len() == 1,
+        edit: d.edit([TextEdit { range, text: choice.clone() }]),
+    } for choice in choices]
+}
+
+priv fn Desk.sibling(d: Desk, document: Document, module: str) -> Option<str> {
+    let uri: view str = document.uri
+    if !uri.starts_with("file://") || uri.contains("?") || uri.contains("#") { return .None }
+    let slash = uri.rfind("/") ?? { return .None }
+    if slash < "file://".len() { return .None }
+    let other = "${uri[..slash + 1]}$module.spr"
+    if other != document.uri && d.place_of(other).is_some() { .Some(other) } else { .None }
+}
+
+priv fn Desk.links(d: Desk, document: Document) -> Vec<DocumentLink> {
+    let links: Vec<DocumentLink> = []
+    for item in document.names.imports {
+        let .Some(target) = d.sibling(document, item.module) else { continue }
+        links.push(DocumentLink { range: document.source.range(item.at, item.at + item.module.len()), target })
+    }
+    links
+}
+
+priv fn Desk.imported(d: Desk, document: Document, at: u64) -> Option<Location> {
+    let place = at
+    if document.names.find(at) is .Some(mention) && mention.target is .Binding(id) {
+        if document.names.role(id) == .Import { place = document.names.declared_at(id) }
+    }
+    for item in document.names.imports {
+        if place < item.at || place >= item.at + item.module.len() { continue }
+        let uri = d.sibling(document, item.module)?
+        let start = spruce.Position { line: 0, column: 0 }
+        return .Some(Location { uri, range: spruce.Range { start, end: start } })
+    }
+    .None
+}

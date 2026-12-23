@@ -1,0 +1,236 @@
+namespace spruce
+
+pub const RANGE_LIMIT: u64 = 65_536
+
+pub fn Heap.binary(mut h: Heap, operator: Operator, a: Value, b: Value) -> Value fails { Fault } {
+    match operator {
+        .Add => h.add(a, b)?,
+        .Subtract => .Integer(a.integer()?.checked_sub(b.integer()?) ?? { fail .Overflow }),
+        .Multiply => .Integer(a.integer()?.checked_mul(b.integer()?) ?? { fail .Overflow }),
+        .Divide => .Integer(divide(a.integer()?, b.integer()?)?),
+        .Remainder => .Integer(remainder(a.integer()?, b.integer()?)?),
+        .Equal => .Flag(h.equal(a, b)),
+        .Different => .Flag(!h.equal(a, b)),
+        .Less => .Flag(h.less(a, b)?),
+        .AtMost => .Flag(!h.less(b, a)?),
+        .Greater => .Flag(h.less(b, a)?),
+        .AtLeast => .Flag(!h.less(a, b)?),
+    }
+}
+
+priv fn divide(a: i64, b: i64) -> i64 fails { Fault } {
+    try { a.checked_div(b)? } catch {
+        std.DivByZero => fail .DivisionByZero,
+        std.Overflow => fail .Overflow,
+    }
+}
+
+priv fn remainder(a: i64, b: i64) -> i64 fails { Fault } {
+    if b == -1 { return 0 }
+    a.checked_rem(b) ?? { fail .DivisionByZero }
+}
+
+priv fn Heap.add(mut h: Heap, a: Value, b: Value) -> Value fails { Fault } {
+    match a {
+        .List(_) => {
+            let items = h.items(a)?.to_vec()
+            for item in h.items(b)? { items.push(item) }
+            h.add_list(move items)?
+        },
+        .Text(_) => {
+            if h.text(a)?.len() + h.text(b)?.len() > TEXT_LIMIT { fail .TooLarge("text") }
+            let joined = h.text(a)?.to_owned()
+            joined.push(h.text(b)?)
+            h.add_text(move joined)
+        },
+        _ => .Integer(a.integer()?.checked_add(b.integer()?) ?? { fail .Overflow }),
+    }
+}
+
+priv fn Heap.less(mut h: Heap, a: Value, b: Value) -> bool fails { Fault } {
+    match (a, b) {
+        (.Integer(x), .Integer(y)) => x < y,
+        (.Text(_), .Text(_)) => {
+            h.touched += std.num.min(h.text(a)?.len(), h.text(b)?.len())
+            h.text(a)? < h.text(b)?
+        },
+        _ => fail .Expected("two integers or two strings"),
+    }
+}
+
+pub fn Heap.length(h: Heap, v: Value) -> u64 fails { Fault } {
+    match v {
+        .Text(r) => h.texts.items[r.index].scalars,
+        .List(_) => h.items(v)?.len(),
+        .Dict(_) => h.fields(v)?.len(),
+        _ => fail .Expected("a list, text or dictionary"),
+    }
+}
+
+priv fn position(index: i64, length: u64) -> u64 fails { Fault } {
+    let i = if index < 0 { length.to_i64() + index } else { index }
+    if i < 0 || i >= length.to_i64() { fail .OutOfRange { index, length } }
+    i.to_u64()
+}
+
+priv fn clamp(bound: i64, length: u64) -> u64 {
+    let i = if bound < 0 { length.to_i64() + bound } else { bound }
+    std.num.clamp(i, 0, length.to_i64()).to_u64()
+}
+
+priv fn Heap.scalar_offset(mut h: Heap, r: Ref, scalar: u64) -> u64 {
+    let bytes: [u8] = h.texts.items[r.index].text
+    if h.texts.items[r.index].scalars == bytes.len() { return scalar }
+    let at: u64 = 0
+    let seen: u64 = 0
+    while at < bytes.len() {
+        if bytes[at] & 192 != 128 {
+            if seen == scalar { break }
+            seen += 1
+        }
+        at += 1
+    }
+    h.touched += at
+    at
+}
+
+pub fn Heap.element(mut h: Heap, v: Value, index: Value) -> Value fails { Fault } {
+    match v {
+        .Dict(_) => {
+            let key = h.text(index)?.to_owned()
+            let .Ok(at) = h.find(v, key)? else { fail .MissingKey(key) }
+            h.fields(v)?[at].value
+        },
+        .List(_) => h.items(v)?[position(index.integer()?, h.length(v)?)?],
+        .Text(r) => {
+            let start = h.scalar_offset(r, position(index.integer()?, h.length(v)?)?)
+            let end = after_scalar(h.text(v)?, start)
+            let scalar = h.text(v)?[start..end].clone()
+            h.add_text(move scalar)
+        },
+        _ => fail .Expected("a list, text or dictionary"),
+    }
+}
+
+pub fn Heap.slice(mut h: Heap, v: Value, start: Option<Value>, end: Option<Value>) -> Value fails { Fault } {
+    if !(v is .List(_) | .Text(_)) { fail .Expected("a list or text") }
+    let length = h.length(v)?
+    let from = if start is .Some(bound) { clamp(bound.integer()?, length) } else { 0 }
+    let to = if end is .Some(bound) { std.num.max(clamp(bound.integer()?, length), from) } else { length }
+    if v is .Text(r) {
+        let low = h.scalar_offset(r, from)
+        let high = h.scalar_offset(r, to)
+        let part = h.text(v)?[low..high].clone()
+        return h.add_text(move part)
+    }
+    let part = h.items(v)?[from..to].to_vec()
+    h.add_list(move part)?
+}
+
+pub fn Heap.invoke(mut h: Heap, builtin: Builtin, args: [Value]) -> Value fails { Fault } {
+    let signature = builtin.signature()
+    if args.len() < signature.fewest || args.len() > signature.most {
+        fail .Arity { name: signature.name, fewest: signature.fewest, most: signature.most, given: args.len() }
+    }
+    match builtin {
+        .Append => {
+            let items = h.items(args[0])?.to_vec()
+            items.push(args[1])
+            h.add_list(move items)?
+        },
+        .Get => {
+            let key = h.text(args[1])?.to_owned()
+            if h.find(args[0], key)? is .Ok(at) { h.fields(args[0])?[at].value } else { args[2] }
+        },
+        .Has => {
+            let key = h.text(args[1])?.to_owned()
+            .Flag(h.find(args[0], key)?.is_ok())
+        },
+        .Int => .Integer(try { std.num.parse_i64(h.text(args[0])?)? } catch {
+            std.Malformed { .. } => fail .Expected("decimal digits"),
+            std.Overflow => fail .IntegerRange,
+            fault => fail fault,
+        }),
+        .Join => h.join(args[0], args[1])?,
+        .Keys => h.add_list([.Text(field.key) for field in h.fields(args[0])?])?,
+        .Len => .Integer(h.length(args[0])?.to_i64()),
+        .Pairs => {
+            let pairs: Vec<Value> = []
+            for field in h.fields(args[0])?.to_vec() { pairs.push(h.add_list([.Text(field.key), field.value])?) }
+            h.add_list(move pairs)?
+        },
+        .ParseJson => h.parse_json(h.text(args[0])?.to_owned())?,
+        .Put => h.put(args[0], args[1], args[2])?,
+        .Range => h.range(args)?,
+        .Remove => {
+            let key = h.text(args[1])?.to_owned()
+            let .Ok(at) = h.find(args[0], key)? else { return args[0] }
+            let fields = h.fields(args[0])?.to_vec()
+            let _ = fields.try_remove(at)
+            h.add_dict(move fields)?
+        },
+        .Split => h.split(args[0], args[1])?,
+        .Str => h.add_text(h.display(args[0])),
+        .ToJson => {
+            let json = h.to_json(args[0])?
+            h.add_text(move json)
+        },
+        .Type => h.add_text(args[0].type_name()),
+        .Values => h.add_list([field.value for field in h.fields(args[0])?])?,
+    }
+}
+
+priv fn Heap.put(mut h: Heap, target: Value, index: Value, value: Value) -> Value fails { Fault } {
+    if target is .Dict(_) {
+        let .Text(name) = index else { fail .Expected("text") }
+        let key = h.text(index)?.to_owned()
+        let (at, rest) = match h.find(target, key)? { .Ok(at) => (at, at + 1), .Err(at) => (at, at) }
+        let fields = h.fields(target)?[..at].to_vec()
+        fields.push(Field { key: name, value })
+        for field in h.fields(target)?[rest..] { fields.push(field) }
+        return h.add_dict(move fields)?
+    }
+    let items = h.items(target)?.to_vec()
+    let at = position(index.integer()?, items.len())?
+    items[at] = value
+    h.add_list(move items)?
+}
+
+priv fn Heap.range(mut h: Heap, args: [Value]) -> Value fails { Fault } {
+    let start: i64 = if args.len() == 1 { 0 } else { args[0].integer()? }
+    let stop = args[std.num.min(args.len() - 1, 1)].integer()?
+    let step: i64 = if args.len() == 3 { args[2].integer()? } else { 1 }
+    if step == 0 { fail .ZeroStep }
+    if start == stop || (start < stop) != (step > 0) { return h.add_list([])? }
+    let distance = if step > 0 { stop.wrapping_sub(start) } else { start.wrapping_sub(stop) }
+    let last = (distance.cast_unsigned() - 1) / step.unsigned_abs()
+    if last >= RANGE_LIMIT { fail .LongRange }
+    let n = start
+    let items: Vec<Value> = [.Integer(n)]
+    for _ in 0..last {
+        n += step
+        items.push(.Integer(n))
+    }
+    h.add_list(move items)?
+}
+
+priv fn Heap.split(mut h: Heap, text: Value, separator: Value) -> Value fails { Fault } {
+    if h.text(separator)?.is_empty() { fail .EmptyDelimiter }
+    h.touched += h.text(text)?.len()
+    let parts = h.text(text)?.to_owned().split(h.text(separator)?)
+    if parts.len() * 4 > TEXT_LIMIT { fail .TooLarge("list") }
+    let items: Vec<Value> = []
+    for part in move parts { items.push(h.add_text(move part)) }
+    h.add_list(move items)?
+}
+
+priv fn Heap.join(mut h: Heap, list: Value, separator: Value) -> Value fails { Fault } {
+    let gap = h.text(separator)?.to_owned()
+    let out = ""
+    for i in 0..h.items(list)?.len() {
+        if i > 0 { out.push(gap) }
+        out.push(h.text(h.items(list)?[i])?)
+        if out.len() > TEXT_LIMIT { fail .TooLarge("text") }
+    }
+    h.add_text(move out)
+}

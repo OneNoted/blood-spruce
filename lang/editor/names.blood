@@ -1,0 +1,124 @@
+namespace spruce
+
+pub struct Names {
+    pub mentions: Vec<Mention> = []
+    pub imports: Vec<Import> = []
+    pub problem: Option<SyntaxError> = .None
+    priv bindings: Vec<Binding> = []
+    priv functions: Vec<Function> = []
+}
+
+pub fn Names.of(source: Source) -> Names {
+    try {
+        let c = Compiler.new(source, scan(source)?, Program.new())
+        let imports = c.imports()?
+        c.body()?
+        let Compiler { program, mentions, .. } = move c
+        let Program { bindings, functions, .. } = move program
+        Names { mentions, imports, bindings, functions }
+    } catch {
+        problem => Names { problem: .Some(problem) },
+    }
+}
+
+pub fn Names.name(n: Names, target: Target) -> str {
+    match target {
+        .Binding(id) => n.bindings[id].name.clone(),
+        .Builtin(builtin) => builtin.signature().name,
+    }
+}
+
+pub fn Names.role(n: Names, id: u64) -> Role { n.bindings[id].role }
+
+pub fn Names.declared_at(n: Names, id: u64) -> u64 { n.bindings[id].at }
+
+pub fn Names.find(n: Names, at: u64) -> Option<Mention> {
+    let after = n.mentions.view_of().partition_point({ mention => mention.at <= at })
+    if after == 0 { return .None }
+    let mention = n.mentions[after - 1]
+    if at < mention.at + n.name(mention.target).len() { .Some(mention) } else { .None }
+}
+
+pub fn Names.mentions_of(n: Names, target: Target) -> Vec<Mention> {
+    [mention for mention in n.mentions if mention.target == target]
+}
+
+pub fn Names.describe(n: Names, target: Target) -> str {
+    match target {
+        .Binding(id) => describe_binding(n.bindings, n.functions, id),
+        .Builtin(builtin) => builtin.describe(),
+    }
+}
+
+pub fn describe_binding(bindings: [Binding], functions: [Function], id: u64) -> str {
+    let name = bindings[id].name.clone()
+    match bindings[id].role {
+        .Let => "let $name",
+        .Var => "var $name",
+        .Parameter => "parameter $name",
+        .Iterator => "for $name",
+        .Import | .Alias => "module $name",
+        .Function => "fn $name(${std.text.join(parameters_of(functions, bindings[id].declaration), ", ")})",
+    }
+}
+
+pub fn parameters_of(functions: [Function], declaration: u64) -> Vec<str> {
+    for function in functions {
+        if function.declaration == .Some(declaration) { return function.parameters.clone() }
+    }
+    []
+}
+
+pub struct Edit {
+    pub start: u64
+    pub end: u64
+    pub text: str
+}
+
+pub enum RenameError {
+    Builtin
+    NotAName
+    TooLong
+    Captures(str)
+}
+
+pub fn RenameError.message(e: RenameError) -> str {
+    match e {
+        .Builtin => "cannot rename a builtin",
+        .NotAName => "expected a single identifier",
+        .TooLong => "rename would exceed 1 MiB",
+        .Captures(name) => "rename would capture '$name'",
+    }
+}
+
+pub fn Names.rename(n: Names, source: Source, target: Target, name: str) -> Vec<Edit> fails { RenameError } {
+    let .Binding(id) = target else { fail .Builtin }
+    if !is_name(name) { fail .NotAName }
+    if n.bindings[id].name == name { return [] }
+    let edits: Vec<Edit> = []
+    let renamed = ""
+    let copied: u64 = 0
+    for mention in n.mentions_of(target) {
+        let end = mention.at + n.bindings[id].name.len()
+        let shorthand = mention.access == .Declare && n.bindings[id].role == .Import
+        let text = if shorthand { "${n.bindings[id].name} as $name" } else { name.clone() }
+        renamed.push(source.text[copied..mention.at])
+        renamed.push(text)
+        copied = end
+        edits.push(Edit { start: mention.at, end, text })
+        if renamed.len() > TEXT_LIMIT { fail .TooLong }
+    }
+    renamed.push(source.text[copied..])
+    if renamed.len() > TEXT_LIMIT { fail .TooLong }
+    let after = Names.of(Source.new(source.path.clone(), renamed))
+    if after.mentions.len() != n.mentions.len() { fail .Captures(name.clone()) }
+    for i in 0..n.mentions.len() {
+        if n.mentions[i].target != after.mentions[i].target { fail .Captures(n.name(n.mentions[i].target)) }
+    }
+    edits
+}
+
+priv fn is_name(text: str) -> bool {
+    let scanned = scan(Source.new("<name>", text.clone())) ?? { return false }
+    scanned.tokens[0].kind == .Name && scanned.tokens[0].at == 0 && scanned.tokens[0].end == text.len()
+}

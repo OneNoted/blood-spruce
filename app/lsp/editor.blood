@@ -1,0 +1,132 @@
+namespace spruce.app
+
+priv const NOT_INITIALIZED: i32 = -32002
+priv const REQUEST_FAILED: i32 = -32803
+priv const OPEN_LIMIT: u64 = 64
+priv const OPEN_BYTES: u64 = 8_388_608
+
+@derive(Copy, Eq)
+priv enum Phase { Fresh, Running, Closing, Exited(u8) }
+
+pub struct Document {
+    pub uri: str
+    pub version: i64
+    pub source: spruce.Source
+    pub names: spruce.Names
+}
+
+pub struct Desk {
+    priv phase: Phase = .Fresh
+    pub documents: Vec<Document> = []
+    priv outbox: Vec<str> = []
+    pub open_limit: u64 = OPEN_LIMIT
+    pub byte_limit: u64 = OPEN_BYTES
+}
+
+pub struct Editor { priv server: jsonrpc.Server<Desk> }
+
+pub fn Editor.new() -> Editor { Editor { server: jsonrpc.Server.new(Desk {}) } }
+
+pub fn Editor.receive(mut e: Editor, message: str) -> Vec<str> {
+    let answer = e.server.handle_str(message)
+    let replies = e.server.handler().outbox.clone()
+    if answer is .Some(text) { replies.push(text) }
+    replies
+}
+
+pub fn Editor.exit_status(e: Editor) -> Option<u8> {
+    if e.server.handler().phase is .Exited(status) { .Some(status) } else { .None }
+}
+
+impl jsonrpc.Handler for Desk {
+    fn call(mut d: Self, req: jsonrpc.RequestView, mut out: jsonrpc.ResultWriter) fails { jsonrpc.RpcError } {
+        d.outbox.clear()
+        let method = req.method_str() ?? { fail jsonrpc.RpcError.invalid_request() }
+        match (d.phase, method) {
+            (.Fresh, "initialize") => {
+                d.phase = .Running
+                out.value(InitializeResult {})
+            },
+            (.Fresh, _) => fail jsonrpc.RpcError.new(NOT_INITIALIZED, "server not initialized"),
+            (.Running, "shutdown") => {
+                d.phase = .Closing
+                out.null()
+            },
+            (.Running, "initialize") => fail jsonrpc.RpcError.invalid_request_msg("already initialized"),
+            (.Running, _) => d.answer(method, req, mut out)?,
+            _ => fail jsonrpc.RpcError.invalid_request_msg("server is shutting down"),
+        }
+    }
+    fn notify(mut d: Self, req: jsonrpc.RequestView) {
+        d.outbox.clear()
+        let method = req.method_str() ?? { return }
+        if method == "exit" { d.phase = .Exited(if d.phase == .Closing { 0 } else { 1 }) }
+        if d.phase == .Running { d.synchronize(method, req) }
+    }
+}
+
+priv fn Desk.publish(mut d: Desk, uri: str, version: i64, move diagnostics: Vec<Diagnostic>) {
+    let params = PublishDiagnostics { uri: uri.clone(), version, diagnostics }
+    d.outbox.push(std.json.encode(Notification { method: "textDocument/publishDiagnostics", params }))
+}
+
+priv fn Desk.synchronize(mut d: Desk, method: str, req: jsonrpc.RequestView) {
+    match method {
+        "textDocument/didOpen" => {
+            let params = req.decode_params<DocumentParams>() ?? { return }
+            d.replace(params.document.uri, params.document.version, params.document.text)
+        },
+        "textDocument/didChange" => {
+            let params = req.decode_params<DidChange>() ?? { return }
+            let uri = params.text_document.uri.clone()
+            let index = d.place_of(uri) ?? { return }
+            if params.text_document.version <= d.documents[index].version { return }
+            let change = params.content_changes.try_pop() ?? { return }
+            if change.range.is_none() { d.replace(uri, params.text_document.version, change.text) }
+        },
+        "textDocument/didClose" => {
+            let params = req.decode_params<DocumentParams>() ?? { return }
+            let index = d.place_of(params.document.uri) ?? { return }
+            let closed = d.documents.try_remove(index) ?? { return }
+            d.publish(closed.uri, closed.version, [])
+        },
+        _ => {},
+    }
+}
+
+pub fn Desk.place_of(d: Desk, uri: str) -> Option<u64> { d.documents.find_index({ other => other.uri == uri }) }
+
+priv fn Desk.replace(mut d: Desk, move uri: str, version: i64, move text: str) {
+    let existing = d.place_of(uri)
+    let start = spruce.Position { line: 0, column: 0 }
+    let nowhere = spruce.Range { start, end: start }
+    if existing.is_none() && d.documents.len() >= d.open_limit {
+        d.publish(uri, version, [Diagnostic { range: nowhere, message: "too many open documents" }])
+        return
+    }
+    let diagnostics: Vec<Diagnostic> = []
+    if text.len() > d.room(uri) {
+        diagnostics.push(Diagnostic { range: nowhere, message: "the open documents are too large together" })
+        text = ""
+    }
+    let source = spruce.Source.new(uri.clone(), text)
+    let names = spruce.Names.of(source)
+    if names.problem is .Some(problem) {
+        let range = source.range(problem.at, word_or_scalar(source.text, problem.at))
+        diagnostics.push(Diagnostic { range, message: problem.mistake.message() })
+    }
+    d.publish(uri, version, diagnostics)
+    let document = Document { uri, version, source, names }
+    if existing is .Some(index) { d.documents[index] = document } else { d.documents.push(document) }
+}
+
+priv fn Desk.room(d: Desk, uri: str) -> u64 {
+    let used: u64 = 0
+    for other in d.documents { if other.uri != uri { used += other.source.text.len() } }
+    if used > d.byte_limit { 0 } else { d.byte_limit - used }
+}
+
+priv fn word_or_scalar(text: str, at: u64) -> u64 {
+    if at == text.len() || text.byte(at) == '\n' || text.byte(at) == '\r' { return at }
+    std.num.max(spruce.word_end(text, at), spruce.after_scalar(text, at))
+}

@@ -1,0 +1,157 @@
+namespace spruce
+
+@derive(Copy, Eq)
+pub enum Operator { Add, Subtract, Multiply, Divide, Remainder, Equal, Different, Less, AtMost, Greater, AtLeast }
+
+@derive(Copy)
+pub enum Place { Local(u64), Captured(u64) }
+
+@derive(Copy)
+pub enum Op {
+    Constant(Value)
+    Text(u64)
+    Function(u64)
+    Call(u64)
+    Return
+    List(u64)
+    Dict(u64)
+    Index
+    Slice { start: bool, end: bool }
+    Print
+    Discard
+    Bind
+    Release(u64)
+    Load(Place)
+    Store(Place)
+    Negate
+    Not
+    And(u64)
+    Or(u64)
+    CheckFlag
+    Unless(u64)
+    Jump(u64)
+    Loop { start: u64, end: u64 }
+    For(u64)
+    Continue
+    Break
+    Binary(Operator)
+}
+
+@derive(Copy)
+pub struct Instruction {
+    pub op: Op
+    pub at: u64
+    pub scope: Option<u64>
+    pub statement: Option<u64>
+}
+
+@derive(Copy, Eq)
+pub enum Role { Let, Var, Function, Parameter, Iterator, Import, Alias }
+
+pub struct Binding {
+    pub name: str
+    pub at: u64
+    pub role: Role
+    pub declaration: u64
+    pub function: u64
+    pub slot: u64 = 0
+    pub outer: Option<u64> = .None
+}
+
+@derive(Copy)
+pub struct Capture {
+    pub binding: u64
+    pub from: Place
+}
+
+pub struct Function {
+    pub name: str
+    pub at: u64
+    pub is_script: bool = false
+    pub parent: u64 = 0
+    pub declaration: Option<u64> = .None
+    pub parameters: Vec<str> = []
+    pub captures: Vec<Capture> = []
+    pub entry: u64 = 0
+    pub end: u64 = 0
+}
+
+pub struct Program {
+    pub code: Vec<Instruction> = []
+    pub texts: Vec<str> = []
+    pub functions: Vec<Function>
+    pub bindings: Vec<Binding> = []
+}
+
+pub fn Program.new() -> Program {
+    Program { functions: [Function { name: "<script>", at: 0, is_script: true }] }
+}
+
+pub fn Program.lookup(p: Program, scope: Option<u64>, name: str) -> Option<u64> {
+    let next = scope
+    while next is .Some(id) {
+        if p.bindings[id].name == name { return .Some(id) }
+        next = p.bindings[id].outer
+    }
+    .None
+}
+
+pub fn Program.place(mut p: Program, binding: u64, function: u64) -> Place {
+    if p.bindings[binding].function == function { return .Local(p.bindings[binding].slot) }
+    if p.functions[function].captures.find_index({ c => c.binding == binding }) is .Some(i) { return .Captured(i) }
+    let parent = p.functions[function].parent
+    let from = p.place(binding, parent)
+    p.functions[function].captures.push(Capture { binding, from })
+    .Captured(p.functions[function].captures.len() - 1)
+}
+
+pub fn Program.listing(p: Program, sources: Sources) -> str {
+    let out = ""
+    for i in 0..p.code.len() {
+        let place = pad(sources.locate_briefly(p.code[i].at), 8)
+        out.push("${pad("$i", 5)} $place ${p.mnemonic(p.code[i].op)}\n")
+    }
+    out
+}
+
+priv fn Program.mnemonic(p: Program, op: Op) -> str {
+    match op {
+        .Constant(.Integer(n)) => "int $n",
+        .Constant(.Flag(on)) => "$on",
+        .Constant(.Builtin(builtin)) => "builtin ${builtin.signature().name}",
+        .Constant(_) => "nil",
+        .Text(i) => "text ${quote(p.texts[i])}",
+        .Function(i) => "${p.functions[i].label()} until ${p.functions[i].end}",
+        .Call(count) => "call $count",
+        .Return => "return",
+        .List(count) => "list $count",
+        .Dict(count) => "dict $count",
+        .Index => "index",
+        .Slice { start, end } => "slice $start $end",
+        .Print => "print",
+        .Discard => "drop",
+        .Bind => "bind",
+        .Release(slots) => "release $slots",
+        .Load(.Local(slot)) => "load $slot",
+        .Load(.Captured(i)) => "load.captured $i",
+        .Store(.Local(slot)) => "store $slot",
+        .Store(.Captured(i)) => "store.captured $i",
+        .Negate => "neg",
+        .Not => "not",
+        .And(target) => "if.false $target",
+        .Or(target) => "if.true $target",
+        .CheckFlag => "check.bool",
+        .Unless(target) => "unless $target",
+        .Jump(target) => "jump $target",
+        .Loop { start, end } => "loop $start $end",
+        .For(end) => "for until $end",
+        .Continue => "continue",
+        .Break => "break",
+        .Binary(operator) => match operator {
+            .Add => "add", .Subtract => "sub", .Multiply => "mul", .Divide => "div", .Remainder => "rem",
+            .Equal => "eq", .Different => "ne", .Less => "lt", .AtMost => "le", .Greater => "gt", .AtLeast => "ge",
+        },
+    }
+}
+
+pub fn Function.label(f: Function) -> str { "fn ${f.name}/${f.parameters.len()}" }

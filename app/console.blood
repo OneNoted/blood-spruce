@@ -1,0 +1,189 @@
+namespace spruce.app
+
+pub struct Refusal { pub message: str }
+
+pub enum Order {
+    Break { place: str, enabled: bool }
+    Go(spruce.Motion)
+    Back { to_breakpoint: bool }
+    Stack
+    Frame(u64)
+    Locals
+    Watch(str)
+    Help
+}
+
+priv const HELP: str = """
+    break [FILE:]LINE[:COLUMN]  stop there; clear removes the stop again
+    continue                    run to the next breakpoint, error or the end
+    step, next, out             enter a call, step over it, leave the function
+    back, reverse               go back one statement, or to the previous breakpoint
+    stack, frame N, locals      show the calls, choose one, show its variables
+    watch CODE                  evaluate an expression in the chosen frame
+
+    """
+
+pub fn Order.parse(line: str) -> Order fails { Refusal } {
+    let trimmed = line.trim()
+    let word = trimmed.clone()
+    let rest = ""
+    if (try trimmed.find(" ")) is .Ok(gap) {
+        word = trimmed[..gap].clone()
+        rest = trimmed[gap..].trim()
+    }
+    match word {
+        "break" if rest != "" => .Break { place: rest, enabled: true },
+        "clear" if rest != "" => .Break { place: rest, enabled: false },
+        "watch" if rest != "" => .Watch(rest),
+        "frame" if rest != "" => .Frame(number(rest)?),
+        "break" | "clear" | "watch" | "frame" => fail Refusal { message: "$word needs an argument" },
+        _ if rest != "" => fail Refusal { message: "unknown debugger command '$trimmed'" },
+        "step" => .Go(.Into),
+        "next" => .Go(.Over),
+        "out" => .Go(.Out),
+        "continue" => .Go(.Continue),
+        "back" => .Back { to_breakpoint: false },
+        "reverse" => .Back { to_breakpoint: true },
+        "stack" => .Stack,
+        "locals" => .Locals,
+        "help" => .Help,
+        _ => fail Refusal { message: "unknown debugger command '$word', try help" },
+    }
+}
+
+priv fn number(text: str) -> u64 fails { Refusal } {
+    std.num.parse_u64(text) ?? { fail Refusal { message: "expected a number, found '$text'" } }
+}
+
+pub struct Console {
+    pub sources: spruce.Sources
+    pub debugger: spruce.Debugger
+    pub frame: u64 = 0
+}
+
+pub fn Console.new(sources: spruce.Sources, move program: spruce.Program) -> Console {
+    Console { sources: sources.clone(), debugger: spruce.Debugger.new(program) }
+}
+
+pub fn Console.obey(mut c: Console, order: Order) -> str fails { Refusal } {
+    match order {
+        .Break { place, enabled } => c.toggle(place, enabled)?,
+        .Go(motion) => {
+            if c.debugger.ended() { fail Refusal { message: "execution has ended" } }
+            let before = c.debugger.vm.output.len()
+            c.debugger.advance(motion)
+            c.frame = 0
+            let printed = c.debugger.vm.output[before..].clone()
+            if printed.is_empty() { c.place() } else { "output ${spruce.quote(printed)}\n${c.place()}" }
+        },
+        .Back { to_breakpoint } => {
+            if !c.debugger.rewind(to_breakpoint) { fail Refusal { message: "no earlier statement" } }
+            c.frame = 0
+            let vm: view spruce.Machine = c.debugger.vm
+            "rewound to ${vm.steps} instructions, ${vm.output.len()} output bytes\n${c.place()}"
+        },
+        .Stack => std.text.join([c.describe(i) for i in 0..c.debugger.stack().len()], ""),
+        .Frame(index) => {
+            if c.debugger.frame(index) is .None { fail Refusal { message: "no such frame" } }
+            c.frame = index
+            c.describe(index)
+        },
+        .Locals => {
+            let out = ""
+            for v in c.debugger.variables(c.frame) {
+                out.push("${if v.captured { "captured " } else { "" }}${v.name} = ${c.show(v.value)}\n")
+            }
+            out
+        },
+        .Watch(code) => {
+            let value = try { c.debugger.watch(c.frame, code.clone())? } catch {
+                problem => fail Refusal { message: problem.message },
+            }
+            "${c.show(value)}\n"
+        },
+        .Help => HELP,
+    }
+}
+
+priv fn Console.show(c: Console, value: spruce.Value) -> str {
+    let out = ""
+    c.debugger.vm.heap.show(value, mut out)
+    out
+}
+
+priv fn Console.toggle(mut c: Console, place: str, enabled: bool) -> str fails { Refusal } {
+    let parts = place.split(":")
+    let leading: Option<u64> = try std.num.parse_u64(parts[0])
+    let named = leading.is_none()
+    let first: u64 = if named { 1 } else { 0 }
+    if parts.len() <= first || parts.len() > first + 2 {
+        fail Refusal { message: "expected [FILE:]LINE[:COLUMN], found '$place'" }
+    }
+    let line = number(parts[first])?
+    let column: u64 = if parts.len() == first + 2 { number(parts[first + 1])? } else { 1 }
+    let index: u64 = if !named { 0 } else {
+        c.sources.files.find_index({ file => file.path == parts[0] || (std.path.file_name(file.path) ?? "") == parts[0] }) ?? {
+            fail Refusal { message: "unknown source file ${parts[0]}" }
+        }
+    }
+    let file: view spruce.Source = c.sources.files[index]
+    if line == 0 || column == 0 { fail Refusal { message: "lines and columns start at 1" } }
+    let stop = c.debugger.stop_at(file, spruce.Position { line: line - 1, column: column - 1 }) ?? {
+        fail Refusal { message: "no executable statement at ${file.path}:$line" }
+    }
+    c.debugger.set_breakpoint(stop.pc, enabled)
+    "${if enabled { "break" } else { "clear" }} ${c.sources.locate(stop.at)}\n"
+}
+
+priv fn Console.describe(c: Console, index: u64) -> str {
+    let frame = c.debugger.frame(index) ?? { return "" }
+    "${if index == c.frame { "*" } else { " " }}$index ${frame.name} ${c.sources.locate(frame.at)}\n"
+}
+
+pub fn Console.place(c: Console) -> str {
+    let at = c.debugger.at()
+    let label = match c.debugger.halt {
+        .Entry => "entry",
+        .Step => "step",
+        .Breakpoint => "breakpoint",
+        .Fault(_) => "fault",
+        .Exit => return "exit ${c.show(c.debugger.vm.result())} (${c.debugger.vm.steps} instructions)\n",
+    }
+    let file = c.sources.find(at)
+    let line = file.line(file.position(at - file.start).line)
+    let out = "$label ${c.sources.locate(at)}\n  $line\n"
+    if c.debugger.halt is .Fault(crash) { out.push("${crash.fault.message()}\n") }
+    out
+}
+
+pub fn debug(project: spruce.Project, commands: [str]) -> u8 needs { std.sys.Stdio } fails { Failure, std.sys.IoError } {
+    let console = Console.new(project.sources, compile(project)?)
+    say(console.place())?
+    for i in 0..commands.len() {
+        say(try { console.obey(Order.parse(commands[i])?)? } catch {
+            Refusal { message } => fail Failure { message: "command ${i + 1}: $message" },
+        })?
+    }
+    if commands.is_empty() { converse(mut console)? }
+    if console.debugger.halt is .Fault(_) { 1 } else { 0 }
+}
+
+priv fn converse(mut console: Console) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let input = std.bytes.Bytes.new()
+    let prompt = if std.sys.Stdio.is_tty(0) { "(spruce) " } else { "" }
+    say(prompt)?
+    while std.sys.Stdio.read_in(mut input)? > 0 {
+        while input.view_of().find_index({ c => c == '\n' }) is .Some(end) {
+            let line = std.text.from_utf8_lossy(input.view_range(0, end)).trim()
+            input.consume(end + 1)
+            if line == "quit" { return }
+            if !line.is_empty() {
+                try { say(console.obey(Order.parse(line)?)?)? } catch {
+                    Refusal { message } => std.sys.Stdio.eprintln(message),
+                    broken => fail broken,
+                }
+            }
+            say(prompt)?
+        }
+    }
+}

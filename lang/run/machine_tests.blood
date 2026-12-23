@@ -1,0 +1,80 @@
+namespace spruce
+
+fn run_in_steps(program: Program, stride: u64) -> Machine fails { Crash } {
+    let vm = Machine.new(program)
+    while !vm.finished(program) {
+        let target = vm.steps + stride
+        while !vm.finished(program) && vm.steps < target { vm.step(program)? }
+        vm = vm.clone()
+    }
+    vm
+}
+
+test "a machine can be copied between any two instructions" {
+    let source = "fn counter(x){var n=x; fn add(k){n=n+k; n} add} let next=counter(2); for k in range(5) {print next(k);} next(1)"
+    let program = compile(source)?
+    let whole = run_in_steps(program, STEP_LIMIT)?
+    assert whole.output == "2\n3\n5\n8\n12\n" && whole.result() is .Integer(13)
+    for stride in 1..13 {
+        let vm = run_in_steps(program, stride)?
+        assert vm.steps == whole.steps && vm.output == whole.output && vm.result() is .Integer(13)
+    }
+}
+
+test "the step limit counts every instruction and stops endless loops" {
+    let sum = compile("1 + 2")?
+    let vm = Machine.new(sum, 3)
+    vm.run(sum)?
+    assert vm.steps == 3
+    let short = Machine.new(sum, 2)
+    assert (try short.run(sum)) is .Err(Crash { fault: .StepLimit, .. })
+    assert message("while true {}").contains("instruction limit reached")
+}
+
+test "work on large values costs steps in proportion" {
+    let source = "var a = \"x\"; for i in range(20) { a = a + a; }"
+    let small = interpret("$source nil")?.steps
+    assert interpret("$source a == a + \"\"")?.steps > small + 2000
+    assert message("$source while true { a == a + \"\"; }").contains("instruction limit reached")
+}
+
+test "a crash leaves the machine at the failing instruction" {
+    let program = compile("fn f(n){1/n} fn g(){f(0)} print 42; g()")?
+    let vm = Machine.new(program)
+    assert (try vm.run(program)) is .Err(Crash { at: 8, fault: .DivisionByZero, .. })
+    assert vm.output == "42\n" && vm.depth() == 2
+    assert [site.name.clone() for site in vm.trace(program)] == ["f", "g"]
+}
+
+test "garbage is collected while live values survive" {
+    let source = "var keep = []; var big = \"x\"; for i in range(16) { big = big + big; } for i in range(500) { let waste = big + str(i); if i % 100 == 0 { let d = dict { \"n\": waste[-3:] }; keep = append(keep, fn() { d[\"n\"] }); } }"
+    let vm = interpret("$source [keep[0](), keep[4](), len(keep)]")?
+    assert vm.heap.display(vm.result()) == "[\"xx0\", \"400\", 5]"
+    assert vm.heap.used < 8_000_000
+}
+
+test "a program cannot hold more than the memory limit" {
+    let source = "var big = \"x\"; for i in range(19) { big = big + big; } var chain = nil; while true { let before = chain; let mine = big + \"!\"; chain = fn() { [before, mine] }; }"
+    assert message(source).contains("memory limit reached")
+}
+
+test "exclusive step counts add up and recursion shares a row" {
+    let source = "fn sum(n) { if n == 0 { 0 } else { n + sum(n-1) } } print sum(4);"
+    let program = compile(source)?
+    let profile = program.profile(STEP_LIMIT)?
+    assert profile.depth == 5 && profile.rows.len() == 2
+    assert profile.rows[0].function == 1 && profile.rows[0].calls == 5
+    assert profile.rows[1].function == 0 && profile.rows[1].steps == 8
+    assert profile.rows[0].steps + profile.rows[1].steps == interpret(source)?.steps
+}
+
+test "a profile has one row per declaration, whatever its name or number of instances" {
+    let same_name = compile("fn a() { 1 } a(); { fn a() { 2 } a() }")?
+    assert same_name.profile(STEP_LIMIT)?.rows.len() == 3
+    let factory = compile("fn maker(n) { fn() { n } } print maker(5)(); print maker(6)();")?
+    let profile = factory.profile(STEP_LIMIT)?
+    assert profile.rows.len() == 3 && profile.depth == 1
+    assert profile.rows.find({ row => row.function == 2 }) is .Some(ProfileRow { calls: 2, .. })
+    let sources = Sources { files: [Source.new("maker.spr", "fn maker(n) { fn() { n } }")] }
+    assert profile.table(factory, sources).contains("2         <anonymous>  maker.spr:1:15\n")
+}

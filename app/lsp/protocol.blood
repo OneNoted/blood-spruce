@@ -1,0 +1,181 @@
+namespace spruce.app
+
+@derive(std.Json)
+pub struct DocumentItem {
+    pub uri: str
+    pub version: i64 = 0
+    pub text: str = ""
+}
+
+@derive(std.Json)
+pub struct DocumentParams { @std.Json(rename: "textDocument") pub document: DocumentItem }
+
+@derive(std.Json)
+pub struct TextChange {
+    pub text: str
+    pub range: Option<spruce.Range> = .None
+}
+
+@derive(std.Json)
+pub struct DidChange {
+    @std.Json(rename_all: "camelCase") pub text_document: DocumentItem
+    pub content_changes: Vec<TextChange> = []
+}
+
+@derive(Copy, std.Json)
+pub struct ReferenceContext { @std.Json(rename: "includeDeclaration") pub include_declaration: bool = false }
+
+@derive(std.Json)
+pub struct PositionParams {
+    @std.Json(rename_all: "camelCase") pub text_document: DocumentItem
+    pub position: spruce.Position
+    pub context: ReferenceContext = ReferenceContext {}
+    pub new_name: str = ""
+}
+
+@derive(std.Json)
+pub struct ActionContext { pub only: Option<Vec<str>> = .None }
+
+@derive(std.Json)
+pub struct ActionParams {
+    @std.Json(rename: "textDocument") pub document: DocumentItem
+    pub range: spruce.Range
+    pub context: ActionContext = ActionContext {}
+}
+
+@derive(std.Json)
+pub struct Diagnostic {
+    pub range: spruce.Range
+    pub severity: u64 = 1
+    pub source: str = "spruce"
+    pub message: str
+}
+
+@derive(std.Json)
+pub struct Notification {
+    pub jsonrpc: str = "2.0"
+    pub method: str
+    pub params: PublishDiagnostics
+}
+
+@derive(std.Json)
+pub struct PublishDiagnostics {
+    pub uri: str
+    pub version: i64
+    pub diagnostics: Vec<Diagnostic>
+}
+
+@derive(std.Json)
+pub struct Location {
+    pub uri: str
+    pub range: spruce.Range
+}
+
+@derive(Copy, std.Json)
+pub struct Highlight {
+    pub range: spruce.Range
+    pub kind: u64
+}
+
+@derive(std.Json)
+pub struct Markup {
+    pub kind: str = "plaintext"
+    pub value: str
+}
+
+@derive(std.Json)
+pub struct Hover {
+    pub contents: Markup
+    pub range: spruce.Range
+}
+
+@derive(std.Json)
+pub struct SymbolInformation {
+    pub name: str
+    pub kind: u64
+    pub location: Location
+}
+
+@derive(std.Json)
+pub struct DocumentLink {
+    pub range: spruce.Range
+    pub target: str
+}
+
+@derive(std.Json)
+pub struct TextEdit {
+    pub range: spruce.Range
+    @std.Json(rename: "newText") pub text: str
+}
+
+@derive(std.Json)
+pub struct WorkspaceEdit { pub changes: Map<str, Vec<TextEdit>> }
+
+@derive(std.Json)
+pub struct CodeAction {
+    @std.Json(rename_all: "camelCase") pub title: str
+    pub kind: str = "quickfix"
+    pub is_preferred: bool
+    pub edit: WorkspaceEdit
+}
+
+@derive(std.Json)
+pub struct CompletionItem {
+    @std.Json(rename_all: "camelCase") pub label: str
+    pub kind: u64
+    pub detail: str
+    pub text_edit: TextEdit
+}
+
+@derive(std.Json)
+pub struct ParameterInformation { pub label: str }
+
+@derive(std.Json)
+pub struct SignatureInformation {
+    pub label: str
+    pub parameters: Vec<ParameterInformation>
+}
+
+@derive(std.Json)
+pub struct SignatureHelp {
+    @std.Json(rename_all: "camelCase") pub signatures: Vec<SignatureInformation>
+    pub active_signature: u64
+    pub active_parameter: u64
+}
+
+@derive(Copy, std.Json)
+priv struct Empty {}
+
+@derive(std.Json)
+priv struct SignatureOptions { @std.Json(rename: "triggerCharacters") trigger_characters: Vec<str> = ["(", ","] }
+
+@derive(std.Json)
+priv struct ActionOptions { @std.Json(rename: "codeActionKinds") kinds: Vec<str> = ["quickfix"] }
+
+@derive(Copy, std.Json)
+priv struct RenameOptions { @std.Json(rename: "prepareProvider") prepare: bool = true }
+
+@derive(std.Json)
+priv struct Capabilities {
+    @std.Json(rename_all: "camelCase") position_encoding: str = "utf-16"
+    text_document_sync: u64 = 1
+    definition_provider: bool = true
+    references_provider: bool = true
+    document_highlight_provider: bool = true
+    document_symbol_provider: bool = true
+    hover_provider: bool = true
+    document_link_provider: Empty = Empty {}
+    completion_provider: Empty = Empty {}
+    signature_help_provider: SignatureOptions = SignatureOptions {}
+    code_action_provider: ActionOptions = ActionOptions {}
+    rename_provider: RenameOptions = RenameOptions {}
+}
+
+@derive(std.Json)
+priv struct ServerInfo { name: str = "Spruce" }
+
+@derive(std.Json)
+pub struct InitializeResult {
+    priv capabilities: Capabilities = Capabilities {}
+    @std.Json(rename: "serverInfo") priv server: ServerInfo = ServerInfo {}
+}

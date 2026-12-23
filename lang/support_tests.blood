@@ -1,0 +1,37 @@
+namespace spruce
+
+pub fn compile(source: str) -> Program fails { Problem } {
+    let project = Project.new("sample")
+    try {
+        project.add("sample.spr", source.clone())?
+        project.compile()?
+    } catch {
+        e => fail e.problem(),
+    }
+}
+
+pub fn interpret(source: str) -> Machine fails { Problem } {
+    let program = compile(source)?
+    let vm = Machine.new(program)
+    try { vm.run(program)? } catch { crash => fail crash.problem() }
+    vm
+}
+
+pub fn eval(source: str) -> str fails { Problem } {
+    let vm = interpret(source)?
+    vm.heap.display(vm.result())
+}
+
+pub fn message(source: str) -> str {
+    let sources = Sources { files: [Source.new("sample.spr", source.clone())] }
+    try {
+        let _ = interpret(source)?
+        "ok"
+    } catch {
+        problem => sources.report(problem),
+    }
+}
+
+pub fn listing(source: str) -> str fails { Problem } {
+    compile(source)?.listing(Sources { files: [Source.new("sample.spr", source.clone())] })
+}

@@ -1,0 +1,247 @@
+namespace spruce.app
+
+@derive(Copy, Eq)
+pub enum Stage { Fresh, Ready, Configuring, Stopped, Finished, Closed }
+
+@derive(Copy)
+priv enum Handle {
+    Frame(u64)
+    Locals(u64)
+    Captures(u64)
+    Items { value: spruce.Value, start: u64, count: u64 }
+}
+
+pub struct Adapter {
+    pub stage: Stage = .Fresh
+    priv sent: u64 = 0
+    priv events: Vec<Event> = []
+    priv first_line: u64 = 1
+    priv first_column: u64 = 1
+    priv stop_on_entry: bool = false
+    pub console: Console
+    priv first_handle: u64 = 1
+    priv handles: Vec<Handle> = []
+}
+
+pub fn Adapter.new() -> Adapter { Adapter { console: Console.new(spruce.Sources {}, spruce.Program.new()) } }
+
+pub fn Adapter.receive(mut a: Adapter, packet: str) -> Vec<str> needs { std.sys.Fs } {
+    let request = try { std.json.decode<Request>(packet)? } catch {
+        std.json.Bad { .. } => Request { seq: 0, type: "", command: "" },
+    }
+    a.sent += 1
+    let response = Response { seq: a.sent, command: request.command.clone(), request_seq: request.seq, success: true }
+    try {
+        if request.type != "request" || request.seq == 0 { fail Refusal { message: "invalid debug request" } }
+        response.body = a.perform(request.command, request.arguments)?
+    } catch {
+        Refusal { message } => {
+            response.success = false
+            response.message = message
+            response.body = ""
+        },
+    }
+    let replies: Vec<str> = [std.json.encode(response)]
+    for event in std.mem.take(mut a.events) {
+        a.sent += 1
+        replies.push(std.json.encode(Event { seq: a.sent, event: event.event.clone(), body: event.body.clone() }))
+    }
+    replies
+}
+
+priv fn read_arguments<T: std.Json>(arguments: str) -> T fails { Refusal } {
+    try { std.json.decode<T>(arguments)? } catch { bad => fail Refusal { message: "invalid arguments: ${bad.format()}" } }
+}
+
+priv fn Adapter.perform(mut a: Adapter, command: str, arguments: str) -> str needs { std.sys.Fs } fails { Refusal } {
+    if command == "initialize" { return a.initialize(read_arguments(arguments)?)? }
+    if a.stage == .Fresh { fail Refusal { message: "initialize the adapter first" } }
+    match command {
+        "launch" => return a.launch(read_arguments(arguments)?)?,
+        "terminate" | "disconnect" => {
+            if a.stage is .Configuring | .Stopped { a.events.push(Event { event: "terminated" }) }
+            a.stage = if command == "terminate" { .Finished } else { .Closed }
+            return "{}"
+        },
+        _ => {},
+    }
+    if !(a.stage is .Configuring | .Stopped) { fail Refusal { message: "launch a program first" } }
+    match command {
+        "threads" => "{\"threads\":[{\"id\":1,\"name\":\"Spruce\"}]}",
+        "setExceptionBreakpoints" => "{}",
+        "loadedSources" => {
+            let files: view Vec<spruce.Source> = a.console.sources.files
+            let sources = [describe_source(files[i], i + 1) for i in 0..files.len()]
+            "{\"sources\":${std.json.encode(sources)}}"
+        },
+        "source" => {
+            let wanted = read_arguments<SourceArguments>(arguments)?
+            let reference = std.num.max(wanted.source_reference, wanted.source.source_reference)
+            let text = std.json.encode(a.file(wanted.source.path, reference)?.text)
+            "{\"content\":$text,\"mimeType\":\"text/plain\"}"
+        },
+        "setBreakpoints" => a.set_breakpoints(read_arguments(arguments)?)?,
+        "breakpointLocations" => a.locations(read_arguments(arguments)?)?,
+        "configurationDone" => a.start()?,
+        _ => a.while_stopped(command, arguments)?,
+    }
+}
+
+priv fn Adapter.initialize(mut a: Adapter, wanted: InitializeArguments) -> str fails { Refusal } {
+    if a.stage != .Fresh { fail Refusal { message: "already initialized" } }
+    if wanted.path_format != "path" { fail Refusal { message: "only native paths are supported" } }
+    a.first_line = if wanted.lines_start_at_1 { 1 } else { 0 }
+    a.first_column = if wanted.columns_start_at_1 { 1 } else { 0 }
+    a.stage = .Ready
+    std.json.encode(AdapterCapabilities {})
+}
+
+priv fn Adapter.launch(mut a: Adapter, wanted: LaunchArguments) -> str needs { std.sys.Fs } fails { Refusal } {
+    if a.stage != .Ready { fail Refusal { message: "already launched" } }
+    if wanted.no_debug { fail Refusal { message: "use spruce run for a session without debugging" } }
+    let (sources, program) = try {
+        let project = open(wanted.program)?
+        (project.sources.clone(), compile(project)?)
+    } catch {
+        Failure { message } => fail Refusal { message },
+    }
+    a.console = Console.new(sources, program)
+    a.stop_on_entry = wanted.stop_on_entry
+    a.stage = .Configuring
+    a.events.push(Event { event: "initialized" })
+    "{}"
+}
+
+priv fn describe_source(source: spruce.Source, source_reference: u64) -> SourceDescription {
+    let name = std.path.file_name(source.path) ?? source.path.clone()
+    SourceDescription { name, path: source.path.clone(), source_reference }
+}
+
+priv fn Adapter.file(a: Adapter, path: str, reference: u64) -> view spruce.Source fails { Refusal } {
+    let files: view Vec<spruce.Source> = a.console.sources.files
+    if reference > 0 && reference <= files.len() { return files[reference - 1] }
+    let index = files.find_index({ file => file.path == path }) ?? { fail Refusal { message: "unknown source" } }
+    files[index]
+}
+
+priv const NOWHERE: str = "no executable statement here"
+
+priv fn Adapter.set_breakpoints(mut a: Adapter, wanted: BreakpointsArguments) -> str fails { Refusal } {
+    let file = a.file(wanted.source.path, wanted.source.source_reference)?.to_owned()
+    a.console.debugger.clear_breakpoints(file)
+    let placed: Vec<Breakpoint> = []
+    for point in wanted.breakpoints {
+        if point.condition.is_some() || point.hit_condition.is_some() || point.log_message.is_some() {
+            placed.push(Breakpoint { verified: false, message: "only unconditional breakpoints are supported" })
+            continue
+        }
+        let place = a.position(point.line, point.column)
+        if place is .Some(place) && a.console.debugger.stop_at(file, place) is .Some(stop) {
+            a.console.debugger.set_breakpoint(stop.pc, true)
+            let BreakpointLocation { line, column } = a.location(stop.place)
+            placed.push(Breakpoint { verified: true, line: .Some(line), column: .Some(column) })
+        } else {
+            placed.push(Breakpoint { verified: false, message: NOWHERE })
+        }
+    }
+    "{\"breakpoints\":${std.json.encode(placed)}}"
+}
+
+priv fn Adapter.position(a: Adapter, line: u64, column: Option<u64>) -> Option<spruce.Position> {
+    let wanted = column ?? a.first_column
+    if line < a.first_line || wanted < a.first_column { return .None }
+    .Some(spruce.Position { line: line - a.first_line, column: wanted - a.first_column })
+}
+
+pub fn Adapter.location(a: Adapter, place: spruce.Position) -> BreakpointLocation {
+    BreakpointLocation { line: place.line + a.first_line, column: place.column + a.first_column }
+}
+
+priv fn Adapter.locations(a: Adapter, wanted: LocationsArguments) -> str fails { Refusal } {
+    let file = a.file(wanted.source.path, wanted.source.source_reference)?
+    let start = (wanted.line, wanted.column ?? 0)
+    let end = (wanted.end_line ?? wanted.line, wanted.end_column ?? std.u64.MAX)
+    let found: Vec<BreakpointLocation> = []
+    for stop in a.console.debugger.stops(file) {
+        let location = a.location(stop.place)
+        let here = (location.line, location.column)
+        if here >= start && here < end { found.push(location) }
+    }
+    "{\"breakpoints\":${std.json.encode(found)}}"
+}
+
+priv fn Adapter.start(mut a: Adapter) -> str fails { Refusal } {
+    if a.stage != .Configuring { fail Refusal { message: "already configured" } }
+    if a.console.debugger.halt is .Entry && !a.stop_on_entry && !a.console.debugger.arrive_at_breakpoint() {
+        a.console.debugger.advance(.Continue)
+    }
+    a.stop(0)
+    "{}"
+}
+
+priv fn Adapter.stop(mut a: Adapter, printed_before: u64) {
+    let debugger: view spruce.Debugger = a.console.debugger
+    let output = debugger.vm.output.clone()
+    if output.len() > printed_before {
+        let body = std.json.encode(OutputBody { output: output[printed_before..].clone() })
+        a.events.push(Event { event: "output", body })
+    }
+    let reason = match debugger.halt {
+        .Entry => "entry",
+        .Step => "step",
+        .Breakpoint => "breakpoint",
+        .Fault(_) => "exception",
+        .Exit => {
+            a.events.push(Event { event: "exited", body: "{\"exitCode\":0}" })
+            a.events.push(Event { event: "terminated" })
+            a.stage = .Finished
+            return
+        },
+    }
+    let description = if debugger.halt is .Fault(crash) { crash.fault.message() } else { "" }
+    let frames = debugger.vm.depth() + 1
+    a.events.push(Event { event: "stopped", body: std.json.encode(StoppedBody { reason, description }) })
+    a.stage = .Stopped
+    a.first_handle += a.handles.len()
+    a.handles = [.Frame(i) for i in 0..frames]
+}
+
+priv fn Adapter.while_stopped(mut a: Adapter, command: str, arguments: str) -> str fails { Refusal } {
+    if a.stage != .Stopped { fail Refusal { message: "the program is not stopped" } }
+    match command {
+        "scopes" => return a.scopes(read_arguments<ScopesArguments>(arguments)?.frame)?,
+        "variables" => return a.variables(read_arguments(arguments)?)?,
+        "evaluate" => return a.evaluate(read_arguments(arguments)?)?,
+        "stackTrace" => return a.stack_trace(read_arguments(arguments)?)?,
+        _ => {},
+    }
+    let motion: Option<spruce.Motion> = match command {
+        "stepIn" => .Some(.Into),
+        "next" => .Some(.Over),
+        "stepOut" => .Some(.Out),
+        "continue" => .Some(.Continue),
+        "exceptionInfo" | "stepBack" | "reverseContinue" => .None,
+        _ => fail Refusal { message: "unsupported request: $command" },
+    }
+    if read_arguments<ThreadArguments>(arguments)?.thread != 1 { fail Refusal { message: "unknown thread" } }
+    if command == "exceptionInfo" { return a.exception()? }
+    let printed = a.console.debugger.vm.output.len()
+    if motion is .Some(motion) {
+        if a.console.debugger.ended() { fail Refusal { message: "step back or disconnect after a fault" } }
+        a.console.debugger.advance(motion)
+    } else if !a.console.debugger.rewind(command == "reverseContinue") {
+        fail Refusal { message: "no earlier statement" }
+    }
+    a.stop(printed)
+    if command == "continue" { "{\"allThreadsContinued\":true}" } else { "{}" }
+}
+
+priv fn Adapter.exception(a: Adapter) -> str fails { Refusal } {
+    let .Fault(crash) = a.console.debugger.halt else { fail Refusal { message: "no current exception" } }
+    let message = crash.fault.message()
+    let calls = [
+        "${frame.name} at ${a.console.sources.locate(frame.at)}\n" for frame in a.console.debugger.stack()
+    ]
+    let details = ExceptionDetails { message: message.clone(), stack_trace: std.text.join(calls, "") }
+    std.json.encode(ExceptionBody { description: message, details })
+}

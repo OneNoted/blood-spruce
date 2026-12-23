@@ -1,0 +1,65 @@
+namespace spruce.app
+
+fn read_all(bytes: [u8], stride: u64) -> Vec<str> fails { WireError } {
+    let wire = Wire {}
+    let messages: Vec<str> = []
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = std.num.min(at + stride, bytes.len())
+        wire.pending.push_bytes(bytes[at..end])
+        while wire.next()? is .Some(message) { messages.push(message) }
+        at = end
+    }
+    messages
+}
+
+test "lengths count UTF-8 bytes and messages survive every split" {
+    let packet = framed("\"é🐍\"")
+    assert packet == "Content-Length: 8\r\n\r\n\"é🐍\""
+    let two = "$packet${framed("{\r\n\r\n}")}"
+    for stride in 1..two.len() + 1 { assert read_all(two, stride)? == ["\"é🐍\"", "{\r\n\r\n}"] }
+}
+
+test "headers tolerate mixed case and other fields" {
+    let text = "Content-Type: application/vscode-jsonrpc; charset=utf-8\r\ncOnTeNt-LeNgTh:  2 \r\n\r\n{}"
+    assert read_all(text, 64)? == ["{}"]
+    assert read_all("Content-Length: 0\r\n\r\n", 64)? == [""]
+}
+
+test "broken headers and bodies are refused" {
+    for (text, error) in [
+        ("X: 2\r\n\r\n{}", WireError.Length), ("Content-Length: \r\n\r\n", .Length), ("Content-Length: -1\r\n\r\n", .Length),
+        ("Content-Length: +1\r\n\r\n", .Length), ("Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}", .Length),
+        ("Content-Length 2\r\n\r\n{}", .Header), (": 2\r\n\r\n{}", .Header), ("Content-Length: 9999999\r\n\r\n", .TooLong),
+    ] { assert (try read_all(text, 64)) == .Err(error) }
+    assert (try read_all(b"Content-Length: 1\r\n\r\n\xff", 64)) == .Err(.NotText)
+    assert (try read_all(std.text.repeat("x", 9000), 9000)) == .Err(.Header)
+}
+
+test "both servers answer over standard input and output" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.Stdio.Capture.feed_text(framed("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}"))
+        std.sys.Stdio.Capture.feed_text(framed("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\"}"))
+        std.sys.Stdio.Capture.feed_text(framed("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}"))
+        std.sys.Stdio.Capture.feed_text("ignored")
+        assert serve_editor()? == 0
+        let replies = read_all(std.sys.Stdio.Capture.stdout_bytes(), 4096)?
+        assert replies.len() == 2 && replies[1] == "{\"jsonrpc\":\"2.0\",\"result\":null,\"id\":2}"
+    }
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        std.sys.Stdio.Capture.feed_text(framed("{\"seq\":1,\"type\":\"request\",\"command\":\"initialize\",\"arguments\":{\"adapterID\":\"spruce\"}}"))
+        std.sys.Stdio.Capture.feed_text(framed("{\"seq\":2,\"type\":\"request\",\"command\":\"disconnect\"}"))
+        assert serve_debugger()? == 0
+        assert read_all(std.sys.Stdio.Capture.stdout_bytes(), 4096)?.len() == 2
+    }
+}
+
+test "input that stops early ends each server the way its protocol asks" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+        assert serve_editor()? == 1
+        assert serve_debugger()? == 0
+        std.sys.Stdio.Capture.feed_text("Content-Length: 42\r\n\r\n{}")
+        let cut = try { "status ${serve_debugger()?}" } catch { Failure { message } => message, e => fail e }
+        assert cut == "the input ended inside a message"
+    }
+}

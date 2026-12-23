@@ -1,0 +1,251 @@
+namespace spruce
+
+fn debugger(source: str) -> Debugger fails { Problem } { Debugger.new(compile(source)?) }
+
+fn sample(source: str) -> Source { Source.new("sample.spr", source.clone()) }
+
+fn line(d: Debugger, source: str) -> u64 { sample(source).position(d.at()).line + 1 }
+
+fn break_at(mut d: Debugger, source: str, line: u64, column: u64 = 1) -> bool {
+    let .Some(stop) = d.stop_at(sample(source), Position { line: line - 1, column: column - 1 }) else { return false }
+    d.set_breakpoint(stop.pc, true)
+    true
+}
+
+fn seen(d: Debugger, index: u64) -> str {
+    let words = ["${if v.captured { "^" } else { "" }}${v.name}=${d.vm.heap.display(v.value)}" for v in d.variables(index)]
+    std.text.join(words, " ")
+}
+
+fn watched(mut d: Debugger, index: u64, expression: str) -> str {
+    try { d.vm.heap.display(d.watch(index, expression.clone())?) } catch { problem => "! ${problem.message}" }
+}
+
+test "step into, out and over an invocation without replaying output" {
+    let source = "fn outer(n){\n fn inner(x){\n  x+2\n }\n let value=inner(n);\n value*2\n}\nprint outer(1);\nprint outer(2);\n10"
+    let d = debugger(source)?
+    assert d.halt is .Entry && d.vm.steps == 0
+    let visited: Vec<u64> = []
+    for motion in [Motion.Into, .Into, .Over, .Into, .Out, .Out, .Over] {
+        d.advance(motion)
+        assert d.halt is .Step
+        visited.push(line(d, source))
+    }
+    assert visited == [8, 2, 5, 3, 6, 9, 10] && d.vm.output == "6\n8\n"
+    d.advance(.Continue)
+    d.advance(.Into)
+    assert d.halt is .Exit && d.vm.result() is .Integer(10)
+    assert d.vm.steps == interpret(source)?.steps
+}
+
+test "a repeated statement is a fresh stop even at the same instruction" {
+    let d = debugger("for n in range(3){print n;}")?
+    d.advance(.Into)
+    let at = d.at()
+    for output in ["0\n", "0\n1\n"] {
+        d.advance(.Into)
+        assert d.halt is .Step && d.at() == at && d.vm.output == output
+    }
+    d.advance(.Out)
+    assert d.halt is .Exit && d.vm.output == "0\n1\n2\n"
+}
+
+test "stepping through an endless loop spends the same limited budget" {
+    let d = Debugger.new(compile("while true {}")?, 23)
+    for _ in 0..30 { d.advance(.Into) }
+    assert d.vm.steps == 23
+    assert d.halt is .Fault(Crash { fault: .StepLimit, .. })
+}
+
+test "an empty program completes at launch and a fault keeps the operator's place" {
+    assert debugger("")?.halt is .Exit && Debugger.new(Program.new()).halt is .Exit
+    let d = debugger("fn bad(){6/0} bad()")?
+    d.advance(.Continue)
+    assert d.halt is .Fault(_) && d.at() == 10 && d.vm.depth() == 1
+    let spent = d.vm.steps
+    d.advance(.Out)
+    assert d.halt is .Fault(_) && d.vm.steps == spent
+}
+
+test "a line breakpoint fires once per visit and only where something executes" {
+    let source = "for n in range(4){\r\n\r\n print n; print n+1;\r\n}\r\n"
+    let d = debugger(source)?
+    for empty in [2u64, 4, 500] { assert !break_at(mut d, source, empty) }
+    assert break_at(mut d, source, 3)
+    for output in ["", "0\n1\n"] {
+        d.advance(.Continue)
+        assert d.halt is .Breakpoint && d.vm.output == output
+    }
+    d.clear_breakpoints(sample(source))
+    d.advance(.Continue)
+    assert d.halt is .Exit && d.vm.output == "0\n1\n1\n2\n2\n3\n3\n4\n"
+}
+
+test "a column selects a one-line body and counts UTF-16 units" {
+    let source = "fn twice(n){ n*2 } print \"🚢\"; twice(8)"
+    let d = debugger(source)?
+    assert d.stop_at(sample(source), Position { line: 0, column: 11 }) is .Some(Stop { at: 13, .. })
+    assert d.stop_at(sample(source), Position { line: 0, column: 20 }) is .Some(Stop { place: Position { column: 31, .. }, .. })
+    assert d.stop_at(sample(source), Position { line: 0, column: 32 }) is .None
+}
+
+test "a call token and an outer statement that share an instruction are no stops" {
+    let split = "let f=len;\nf\n([2])"
+    let d = debugger(split)?
+    assert !break_at(mut d, split, 3) && break_at(mut d, split, 2)
+    let nested = "print 0;\nlet n={\n  let x=2;\n  x+2\n};\nn"
+    let e = debugger(nested)?
+    assert !break_at(mut e, nested, 2) && break_at(mut e, nested, 3)
+    e.advance(.Continue)
+    assert e.halt is .Breakpoint && line(e, nested) == 3
+}
+
+test "breakpoints of one module leave the others alone" {
+    let project = Project.new("a")
+    project.add("a.spr", "import b as foo;\nprint foo(5);\nprint foo(9);\n10")?
+    project.add("b.spr", "fn plus(n){\n n+3\n}\nplus")?
+    let d = Debugger.new(project.compile()?)
+    for (file, line) in [(0u64, 1u64), (0, 2), (1, 1)] {
+        let stop = d.stop_at(project.sources.files[file], Position { line, column: 0 }) ?? { fail Fault.Overflow }
+        d.set_breakpoint(stop.pc, true)
+    }
+    d.advance(.Continue)
+    assert d.halt is .Breakpoint && project.sources.locate(d.at()) == "a.spr:2:1"
+    d.advance(.Over)
+    assert d.halt is .Breakpoint && project.sources.locate(d.at()) == "b.spr:2:2"
+    d.clear_breakpoints(project.sources.files[1])
+    d.advance(.Continue)
+    assert d.halt is .Breakpoint && d.vm.output == "8\n"
+    d.advance(.Continue)
+    assert d.halt is .Exit && d.vm.output == "8\n12\n"
+}
+
+test "an outer live caller and a closure share actual cells" {
+    let source = "let extra=nil;\nvar n=4;\nfn add(d){\n n=n+d;\n n\n}\nlet m=add(3);\nm"
+    let d = debugger(source)?
+    assert break_at(mut d, source, 5)
+    d.advance(.Continue)
+    let stack = d.stack()
+    assert stack.len() == 2 && stack[0].name == "add" && stack[1].name == "<script>"
+    assert sample(source).position(stack[1].at).line == 6
+    assert seen(d, 0) == "d=3 add=<fn add/1> ^n=7"
+    assert seen(d, 1) == "add=<fn add/1> n=7 extra=nil"
+    assert seen(d, 2) == ""
+    d.advance(.Out)
+    assert seen(d, 0) == "m=7 add=<fn add/1> n=7 extra=nil"
+    d.advance(.Continue)
+    assert d.halt is .Exit && d.stack().is_empty()
+}
+
+test "recursive parameters come from each frame and locals survive a crash" {
+    let source = "fn sum(n){\n if n==0 {let crash=0;\n  1/crash\n } else {n+sum(n-1)}\n}\nsum(2)"
+    let d = debugger(source)?
+    d.advance(.Continue)
+    assert d.halt is .Fault(_) && d.stack().len() == 4 && line(d, source) == 3
+    assert [seen(d, i) for i in 0u64..4] == [
+        "crash=0 n=0 sum=<fn sum/1>", "n=1 sum=<fn sum/1>", "n=2 sum=<fn sum/1>", "sum=<fn sum/1>",
+    ]
+    assert watched(mut d, 0, "crash + 1") == "1"
+}
+
+test "shadowed names appear once" {
+    let source = "let n=1;let f=fn(n){ { let n=n+4;\n n } }; f(3)"
+    let d = debugger(source)?
+    assert break_at(mut d, source, 2)
+    d.advance(.Continue)
+    assert seen(d, 0) == "n=7" && seen(d, 1) == "f=<fn <anonymous>/1> n=1"
+}
+
+test "a watch sees the bindings of the frame it is asked in" {
+    let source = "let data=dict {\"names\":[\"Tess\",\"Lin\"]}; fn size(data){\n len(data)\n} size(data[\"names\"])"
+    let d = debugger(source)?
+    assert break_at(mut d, source, 2)
+    d.advance(.Continue)
+    let steps = d.vm.steps
+    assert watched(mut d, 0, "len(data) + len(data[0])") == "6"
+    assert watched(mut d, 1, "data[\"names\"][-1]") == "Lin"
+    assert watched(mut d, 0, "if len(data)>1 {data[0]} else {nil}") == "Tess"
+    assert watched(mut d, 1, "[data, size]") == "[dict {\"names\": [\"Tess\", \"Lin\"]}, <fn size/1>]"
+    assert watched(mut d, 1, "noSuchName") == "! unknown name 'noSuchName'"
+    assert watched(mut d, 2, "1") == "! no such frame"
+    assert d.vm.steps == steps
+    d.advance(.Continue)
+    assert watched(mut d, 0, "3") == "! no such frame"
+}
+
+test "a watch may call program functions without changing the program" {
+    let source = "var n=1; fn touch(){n=n+1; print n; n} let xs=[touch];\nn"
+    let d = debugger(source)?
+    assert break_at(mut d, source, 2)
+    d.advance(.Continue)
+    assert watched(mut d, 0, "touch() + xs[0]()") == "5"
+    assert watched(mut d, 0, "{ let twice = fn(x) { x * 2 }; twice(touch()) }") == "4"
+    assert watched(mut d, 0, "n") == "1" && d.vm.output == ""
+    assert watched(mut d, 0, "{ n = 8; n }") == "! cannot assign to 'n', only a var can change"
+    assert watched(mut d, 0, "{ return 1; }") == "! return outside a function"
+    assert watched(mut d, 0, "{ while true {} }") == "! instruction limit reached"
+    assert watched(mut d, 0, "1; 2") == "! unexpected input after expression"
+    d.advance(.Continue)
+    assert d.vm.result() is .Integer(1)
+}
+
+test "rewinding restores variables, output and earlier stops" {
+    let source = "var total=0;\nfn count(n){\n total=total+n;\n print total;\n}\nfor x in [2,3,7]{count(x);}"
+    let d = debugger(source)?
+    assert !d.rewind(false) && d.halt is .Entry
+    assert break_at(mut d, source, 3)
+    let steps = [{ d.advance(.Continue); d.vm.steps } for _ in 0u64..3]
+    d.advance(.Continue)
+    assert d.halt is .Exit && d.vm.output == "2\n5\n12\n"
+    assert d.rewind(false) && line(d, source) == 4 && d.vm.output == "2\n5\n" && watched(mut d, 0, "total") == "12"
+    for (i, total) in [(2u64, "5"), (1, "2"), (0, "0")] {
+        assert d.rewind(true) && d.halt is .Breakpoint
+        assert d.vm.steps == steps[i] && watched(mut d, 0, "total") == total
+    }
+    assert d.rewind(true) && d.halt is .Entry && d.vm.output == ""
+    d.advance(.Continue)
+    assert d.halt is .Breakpoint && d.vm.steps == steps[0]
+}
+
+test "one step back from a crash is the statement that raised it" {
+    let source = "let n=0;\nprint 1;\n1/n"
+    let d = debugger(source)?
+    d.advance(.Continue)
+    let steps = d.vm.steps
+    assert d.halt is .Fault(_)
+    assert d.rewind(false) && d.halt is .Step && line(d, source) == 3 && d.vm.output == "1\n"
+    d.advance(.Continue)
+    assert d.halt is .Fault(_) && d.vm.steps == steps
+}
+
+test "rewinding uses the current breakpoints" {
+    let source = "var x=0;\nwhile x<5 {\n x=x+1;\n}\nx"
+    let d = debugger(source)?
+    d.advance(.Continue)
+    assert break_at(mut d, source, 3)
+    assert d.rewind(true) && watched(mut d, 0, "x") == "4"
+    d.clear_breakpoints(sample(source))
+    assert d.rewind(true) && d.halt is .Entry
+}
+
+test "properties: rewinding a random walk always lands on an earlier stop of that walk" {
+    let source = "fn pay(x) { if x > 2 { return x; } x * 2 } var total = 0; for n in range(6) { total = total + pay(n); print total; } total"
+    let program = compile(source)?
+    verify.property(seed: 7, trials: 40) { mut t =>
+        let d = Debugger.new(program.clone())
+        let stops: Vec<(u64, str)> = [(d.vm.steps, d.vm.output.clone())]
+        for _ in 0..t.uint_span(1, 40) {
+            d.advance(.Into)
+            if d.ended() { break }
+            stops.push((d.vm.steps, d.vm.output.clone()))
+        }
+        let ok = true
+        let i = stops.len() - 1
+        if d.ended() { i += 1 }
+        while i > 0 {
+            i -= 1
+            if !d.rewind(false) || d.vm.steps != stops[i].0 || d.vm.output != stops[i].1 { ok = false; break }
+        }
+        ok
+    }
+}

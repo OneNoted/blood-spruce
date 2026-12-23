@@ -1,0 +1,122 @@
+namespace spruce
+
+@derive(Copy)
+pub enum Offer { Binding(Role), Builtin, Keyword }
+
+pub struct Candidate {
+    pub name: str
+    pub offer: Offer
+    pub detail: str
+}
+
+pub struct Completion {
+    pub start: u64
+    pub end: u64
+    pub candidates: Vec<Candidate> = []
+}
+
+pub struct CallHint {
+    pub name: str
+    pub forms: Vec<Vec<str>>
+    pub form: u64
+    pub parameter: u64
+}
+
+priv struct Probe { compiler: Compiler, reached: bool }
+
+priv fn probe(text: str, at: u64) -> Option<Probe> {
+    let source = Source.new("<cursor>", "${text[..at]} x")
+    let scanned = scan(source) ?? { return .None }
+    if scanned.tokens.len() < 2 { return .None }
+    let last = scanned.tokens.len() - 2
+    if scanned.tokens[last].at != at + 1 { return .None }
+    scanned.tokens[last] = Token { kind: .Cursor, at, end: at }
+    let compiler = Compiler.new(source, scanned, Program.new())
+    let reached = try {
+        let _ = compiler.imports()?
+        compiler.body()?
+        false
+    } catch {
+        SyntaxError { mistake, .. } => mistake is .Cursor,
+    }
+    .Some(Probe { compiler, reached })
+}
+
+priv fn Probe.visible(p: Probe) -> Vec<u64> {
+    let bindings: view Vec<Binding> = p.compiler.program.bindings
+    let visible: Vec<u64> = []
+    let next = p.compiler.innermost()
+    while next is .Some(id) {
+        if !visible.any({ other => bindings[other].name == bindings[id].name }) { visible.push(id) }
+        next = bindings[id].outer
+    }
+    visible
+}
+
+pub fn complete(text: str, at: u64) -> Option<Completion> {
+    let start = text.rskip_bytes(at, { c => in_word(c) })
+    if start < at && std.text.is_ascii_digit(text.byte(start)) { return .None }
+    let .Some(p) = probe(text, start) else { return .None }
+    if !p.reached { return .None }
+    let typed = text[start..at].clone()
+    let completion = Completion { start, end: word_end(text, at) }
+    let program: view Program = p.compiler.program
+    for id in p.visible() {
+        let name = program.bindings[id].name.clone()
+        let detail = describe_binding(program.bindings, program.functions, id)
+        completion.offer(typed, Candidate { name, offer: .Binding(program.bindings[id].role), detail })
+    }
+    for builtin in BUILTINS {
+        completion.offer(typed, Candidate { name: builtin.signature().name, offer: .Builtin, detail: builtin.describe() })
+    }
+    for word in ["true", "false", "nil", "if", "fn", "dict"] {
+        completion.offer(typed, Candidate { name: word.clone(), offer: .Keyword, detail: "keyword" })
+    }
+    .Some(completion)
+}
+
+priv fn Completion.offer(mut c: Completion, typed: str, move candidate: Candidate) {
+    if !candidate.name.starts_with(typed) || c.candidates.any({ other => other.name == candidate.name }) { return }
+    c.candidates.push(candidate)
+}
+
+pub fn call_hint(text: str, at: u64) -> Option<CallHint> {
+    let .Some(p) = probe(text, at) else { return .None }
+    let call = p.compiler.calls.try_pop() ?? { return .None }
+    let callee = p.compiler.mentions.find({ mention => mention.at == call.callee }) ?? { return .None }
+    let hint = match callee.target {
+        .Builtin(builtin) => CallHint { name: builtin.signature().name, forms: builtin.forms(), form: 0, parameter: 0 },
+        .Binding(id) => {
+            let program: view Program = p.compiler.program
+            if program.bindings[id].role != .Function { return .None }
+            let forms: Vec<Vec<str>> = [parameters_of(program.functions, id)]
+            CallHint { name: program.bindings[id].name.clone(), forms, form: 0, parameter: 0 }
+        },
+    }
+    while hint.form + 1 < hint.forms.len() && call.argument >= hint.forms[hint.form].len() { hint.form += 1 }
+    let count = hint.forms[hint.form].len()
+    hint.parameter = if count == 0 { 0 } else { std.num.min(call.argument, count - 1) }
+    .Some(hint)
+}
+
+pub fn spelling(text: str, problem: SyntaxError) -> Vec<str> {
+    let names: Vec<str> = []
+    let .UnknownName { name, writing } = problem.mistake else { return names }
+    let .Some(p) = probe(text, problem.at) else { return names }
+    let visible = p.visible()
+    let bindings: view Vec<Binding> = p.compiler.program.bindings
+    for id in visible {
+        if writing && bindings[id].role != .Var { continue }
+        if one_slip(name, bindings[id].name) { names.push(bindings[id].name.clone()) }
+    }
+    if writing { return names }
+    for builtin in BUILTINS {
+        let other = builtin.signature().name
+        if one_slip(name, other) && !visible.any({ id => bindings[id].name == other }) { names.push(other) }
+    }
+    names
+}
+
+priv fn one_slip(a: str, b: str) -> bool {
+    a.len() > 1 && b.len() > 1 && a.damerau_levenshtein(b, 1).is_some()
+}

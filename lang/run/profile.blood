@@ -1,0 +1,41 @@
+namespace spruce
+
+@derive(Copy)
+pub struct ProfileRow {
+    pub function: u64
+    pub calls: u64 = 0
+    pub steps: u64 = 0
+}
+
+pub struct Profile {
+    pub rows: Vec<ProfileRow>
+    pub depth: u64 = 0
+}
+
+pub fn Program.profile(p: Program, limit: u64) -> Profile fails { Crash } {
+    let vm = Machine.new(p, limit)
+    let profile = Profile { rows: [ProfileRow { function } for function in 0..p.functions.len()] }
+    profile.rows[0].calls = 1
+    while !vm.finished(p) {
+        let depth = vm.depth()
+        let steps = vm.steps
+        let function = vm.function()
+        vm.step(p)?
+        profile.rows[function].steps += vm.steps - steps
+        if vm.depth() > depth { profile.rows[vm.function()].calls += 1 }
+        profile.depth = std.num.max(profile.depth, vm.depth())
+    }
+    profile.rows.retain { row => row.calls > 0 }
+    profile.rows.sort_by { a, b => b.steps.cmp(a.steps) }
+    profile
+}
+
+pub fn Profile.table(profile: Profile, program: Program, sources: Sources) -> str {
+    let steps = profile.rows.fold(0, { sum, row => sum + row.steps })
+    let out = "$steps steps, ${profile.depth} calls deep\n\nsteps     calls     function\n"
+    for row in profile.rows {
+        let function = program.functions[row.function]
+        out.push("${pad("${row.steps}", 9)} ${pad("${row.calls}", 9)} ${function.name}  ${sources.locate(function.at)}\n")
+    }
+    out
+}

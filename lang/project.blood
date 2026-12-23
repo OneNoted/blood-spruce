@@ -1,0 +1,86 @@
+namespace spruce
+
+pub const MODULE_LIMIT: u64 = 64
+
+pub struct Wanted {
+    pub name: str
+    pub at: u64
+}
+
+pub struct Module {
+    pub name: str
+    pub imports: Vec<Import>
+    priv scanned: Scanned
+}
+
+pub struct Project {
+    pub sources: Sources = Sources {}
+    pub modules: Vec<Module> = []
+    priv wanted: Vec<Wanted>
+}
+
+pub fn Project.new(move entry: str) -> Project {
+    Project { wanted: [Wanted { name: entry, at: 0 }] }
+}
+
+pub fn Project.next(p: Project) -> Option<Wanted> { p.wanted.get_cloned(p.modules.len()) }
+
+pub fn Project.room(p: Project) -> u64 {
+    let used: u64 = 0
+    for file in p.sources.files { used += file.text.len() }
+    TEXT_LIMIT - used
+}
+
+pub fn Project.add(mut p: Project, move path: str, move text: str) fails { SyntaxError } {
+    let index = p.modules.len()
+    if index > 0 && text.len() > p.room() { fail SyntaxError { at: p.wanted[index].at, mistake: .ProjectTooLong } }
+    p.sources.files.push(Source.new(path, text, p.sources.size()))
+    let scanned = scan(p.sources.files[index])?
+    let header = Compiler.new(p.sources.files[index], scanned, Program.new())
+    let imports = header.imports()?
+    for item in imports {
+        if p.wanted.any({ wanted => wanted.name == item.module }) { continue }
+        if p.wanted.len() == MODULE_LIMIT { fail SyntaxError { at: item.at, mistake: .TooManyModules } }
+        p.wanted.push(Wanted { name: item.module.clone(), at: item.at })
+    }
+    p.modules.push(Module { name: p.wanted[index].name.clone(), imports, scanned })
+}
+
+pub fn Project.order(p: Project) -> Vec<u64> fails { SyntaxError } {
+    let path: Vec<u64> = []
+    let order: Vec<u64> = []
+    p.visit(0, 0, mut path, mut order)?
+    order
+}
+
+priv fn Project.visit(p: Project, index: u64, at: u64, mut path: Vec<u64>, mut order: Vec<u64>) fails { SyntaxError } {
+    if order.contains(index) { return }
+    if path.find_index({ i => i == index }) is .Some(start) {
+        let names = [p.modules[i].name.clone() for i in path.view_of()[start..]]
+        names.push(p.modules[index].name.clone())
+        fail SyntaxError { at, mistake: .ImportCycle(names) }
+    }
+    path.push(index)
+    for item in p.modules[index].imports {
+        let target = p.modules.find_index({ module => module.name == item.module }) ?? {
+            fail SyntaxError { at: item.at, mistake: .MissingModule(item.module.clone()) }
+        }
+        p.visit(target, item.at, mut path, mut order)?
+    }
+    path.truncate(path.len() - 1)
+    order.push(index)
+}
+
+pub fn Project.compile(p: Project) -> Program fails { SyntaxError } {
+    let order = p.order()?
+    let program = Program.new()
+    for i in 0..order.len() {
+        let ready = [p.modules[j].name.clone() for j in order.view_of()[..i]]
+        let c = Compiler.new(p.sources.files[order[i]], p.modules[order[i]].scanned, move program, move ready)
+        let _ = c.imports()?
+        c.body()?
+        if i + 1 < order.len() { c.keep_result() }
+        program = c.program
+    }
+    program
+}
