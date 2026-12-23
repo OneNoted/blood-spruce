@@ -1,110 +1,104 @@
 # Spruce
 
-A scripting language with a bytecode compiler, virtual machine and diagnostic tools written in Blood.
+Spruce is a small scripting language with a time travel debugger: when a script crashes, you step backwards from the crash to its cause.
 
-## Build
+[Try it in your browser](https://onenoted.github.io/blood-spruce/) · [Language guide](docs/language.md) · [Releases](https://github.com/OneNoted/blood-spruce/releases) · [![CI](https://github.com/OneNoted/blood-spruce/actions/workflows/ci.yml/badge.svg)](https://github.com/OneNoted/blood-spruce/actions/workflows/ci.yml)
 
-Install [Blood](https://github.com/anomalyco/blood) and [mise](https://mise.jdx.dev/), then review [mise.toml](mise.toml). `mise run build` writes the program to `build/spruce`.
+[![A script on the left and a chart of the lines it ran on the right. The debugger has gone back from the crash to the moment when line 6 removed the jam from the stock.](docs/playground.webp)](https://onenoted.github.io/blood-spruce/)
 
-```sh
-mise trust
-mise run test
-mise run build
-mise run run -- --help
-```
+## What you can do with it
 
-## Debug a payment
+- **Step back.** `spruce debug` runs forwards and backwards, with breakpoints that you can set after the crash. See [The debugger](docs/debugger.md).
+- **Write small scripts.** Functions, closures, lists, dictionaries and modules, in a language that fits in [one guide](docs/language.md).
+- **Filter JSON.** `spruce filter script.spr data.json` passes a document through a function and prints the result. See [The command line](docs/command-line.md#filter-json).
+- **Find the slow function.** `spruce profile` counts instructions, so two runs always give the same numbers.
+- **Use your editor.** `spruce lsp` completes, renames and explains mistakes, and `spruce dap` brings the debugger, step back included. See [Editors](docs/editors.md).
+- **Put it in a page or a program.** The same code is a WebAssembly file of 250 KB and a Blood package. See [Use Spruce from a program](docs/library.md).
 
-```sh
-mise run run -- debug examples/ledger.spr 'break 5' continue locals continue 'watch next' 'frame 1' 'watch charge'
-mise run run -- debug examples/ledger.spr continue 'break 5' reverse 'watch balance'
-```
+## Install
 
-Stop inside a closure, inspect its caller and rewind a finished run. To do this in Neovim, [configure the debug adapter](docs/releases/v0.10.0.md) or test it with `mise run dap-neovim`. The [debugger guide](docs/releases/v0.9.0.md) traces the declined payment and lists commands for stepping, watches and source breakpoints.
+**In the browser:** nothing to install, [open the page](https://onenoted.github.io/blood-spruce/). Your script stays on your machine.
 
-## Expressions
+**As a program:** take the archive for your system from the [latest release](https://github.com/OneNoted/blood-spruce/releases/latest): `spruce-linux-x86_64.tar.gz`, `spruce-linux-arm64.tar.gz` or `spruce-macos-arm64.tar.gz`. The program inside is `spruce/spruce`, and it needs nothing else.
 
-```sh
-mise run run -- eval '9 * -(5 - 8) / 3'
-mise run run -- tokens 'items >= 3'
-mise run run -- eval '"soup" > "salad"'
-```
-
-These print 9, a token listing and true. Spruce compiles expressions to stack instructions before evaluating them. A type mismatch, overflow or division by zero reports the operator's location in the original source.
-
-Integers are signed 64-bit values. Division truncates toward zero. A remainder keeps the sign of its dividend. Text compares in UTF-8 byte order. Equality distinguishes types. Only a boolean accepts `!`.
-
-Use `disasm` to see what the VM executes. The first column is a zero-based instruction number. The second is the line and column in the source. For example, an `if.true 8` that succeeds leaves the boolean on the stack and skips forward to instruction 8.
+**From source:** install [Blood](https://blood-lang.org) and Clang, then build.
 
 ```sh
-mise run run -- disasm 'true || 1 / 0 == 0'
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+export PATH="$HOME/.blood/bin:$PATH"
+
+git clone https://github.com/OneNoted/blood-spruce
+cd blood-spruce
+blood pkg fetch
+mkdir -p build
+blood build -o build/spruce
+export PATH="$PWD/build:$PATH"
 ```
 
-`mise run test` also generates small expression trees and compares their results with Blood's own arithmetic.
+## A first session
 
-## Script files
+[`examples/shop.spr`](examples/shop.spr) sells tea and jam, and fails on the last order.
 
 ```sh
-mise run run -- check examples/fare.spr
-mise run run -- run examples/fare.spr
-mise run run -- run examples/route.spr
+$ spruce run examples/shop.spr
+2 tea sold, 4 left
+1 jam sold, 3 left
+3 jam sold, 0 left
+1 tea sold, 3 left
+examples/shop.spr:4:21: missing key "jam"
+    let left = stock[item] - count;
+                    ^
+  at sell (examples/shop.spr:13:20)
 ```
 
-Files can declare immutable values with `let` or assignable slots with `var`. A block returns its final expression. An empty block and a block ending in a statement both return `nil`. Use a semicolon after a binding, assignment, print or discarded expression.
-
-```text
-var total = 0;
-var n = 1;
-while n <= 10 {
-    total = total + n;
-    n = n + 1;
-}
-print total;
-```
-
-This prints 55. The file runner only displays what you print. Inline `eval` also displays the last result. See the [script examples and limits](docs/releases/v0.2.0.md).
-
-## Functions and profiling
+Why is there no jam in the stock, not even 0? Run into the crash, set a breakpoint where a sale is done, and go back sale by sale.
 
 ```sh
-mise run run -- eval 'fn gcd(x,y) { if y == 0 { x } else { gcd(y, x % y) } } gcd(143,91)'
-mise run run -- run examples/primes.spr
-mise run run -- profile examples/primes.spr
+$ spruce debug examples/shop.spr continue 'break 7' reverse reverse 'watch stock' reverse 'watch stock'
+entry examples/shop.spr:1:1
+  var stock = dict { "tea": 6, "jam": 4 };
+output "2 tea sold, 4 left\n1 jam sold, 3 left\n3 jam sold, 0 left\n1 tea sold, 3 left\n"
+fault examples/shop.spr:4:21
+      let left = stock[item] - count;
+missing key "jam"
+break examples/shop.spr:7:5
+rewound to 206 instructions, 57 output bytes
+breakpoint examples/shop.spr:7:5
+      left
+rewound to 156 instructions, 38 output bytes
+breakpoint examples/shop.spr:7:5
+      left
+dict {"tea": 4}
+rewound to 100 instructions, 19 output bytes
+breakpoint examples/shop.spr:7:5
+      left
+dict {"jam": 3, "tea": 4}
 ```
 
-The first command prints 13. The [sieve](examples/primes.spr) chains closures together to reject composite numbers. The [function guide](docs/releases/v0.3.0.md) covers captured variables, call limits and interpretation of the profiler's instruction counts.
+One sale took the last three, and line 6 removes an item that is sold out. Without commands, `spruce debug` opens a prompt.
 
-## Lists and text
+## How it works
 
-```sh
-mise run run -- eval 'let xs = range(7, 0, -2); [xs[-1], xs[1:3], put(xs, 0, 9)]'
-mise run run -- eval 'var t = 0; for n in split("9,-3,8", ",") { t = t + int(n); } t'
-mise run run -- run examples/tides.spr
-```
+The compiler turns a script into bytecode in one pass, and a stack machine executes it one instruction at a time. A script has no access to a clock, random numbers or files, so it always takes the same path. To go back, the debugger starts again and stops earlier. It stores no history.
 
-The first expression returns `[1, [5, 3], [9, 5, 3, 1]]`. The second sums three signed fields to get 14. The [tide table](examples/tides.spr) finds the longest open interval at each station. Read the [sequence guide](docs/releases/v0.4.0.md) for indexing, loop bindings and builtins.
+| Folder | Contents |
+| --- | --- |
+| [`lang/`](lang/) | The language: `syntax` compiles, `run` holds the machine and its heap, `debug` moves it both ways, `editor` knows what a name means |
+| [`app/`](app/) | The command line, the debugger prompt and the two servers for editors |
+| [`web/`](web/) | The WebAssembly library and its JavaScript module |
+| [`site/`](site/) | The web page |
 
-## Records and JSON filters
+If you read [Blood](https://blood-lang.org), look at `lang/`. It declares `caps: []`, so the compiler refuses any access to files, network or clock, and that is why replaying a run is safe. Operations, tokens and mistakes are enums, the profiler and the debugger are plain loops around `Machine.step`, and the machine has its own mark-and-sweep heap. Property tests compare it with Blood's own arithmetic, text and list operations. `mise run check`, `test` and `site` run what CI runs.
 
-```sh
-mise run run -- filter examples/dispatch.spr examples/orders.json
-mise run run -- eval 'let d = dict {"station":"North","depth":3}; to_json(put(d,"depth",4))'
-```
+## Limits
 
-The [dispatch script](examples/dispatch.spr) reports 33 shipped units across three regions and one pending order. Filter programs can read a document from a file or stdin. See the [dictionary and filter guide](docs/releases/v0.5.0.md) for missing fields, ordering, limits and a CSV pipeline using Quarry.
+- Numbers are whole, 64 bits wide. There are no fractions.
+- Lists and dictionaries are copied when you add to them, which is fine for tens of thousands of items.
+- Going back late in a very long run is slow: between one and two seconds after 100 million instructions.
+- The language server looks at one open file at a time. `spruce check` covers all modules.
+- There is no formatter.
+- Blood is pre-alpha and changes often, and Spruce changes with it.
 
-## Modules
+## More
 
-```sh
-mise run run -- deps examples/ferry/trips.spr
-mise run run -- profile examples/ferry/trips.spr
-mise run run -- filter examples/ferry/plan.spr examples/ferry/requests.json
-```
-
-The [ferry planner](examples/ferry/plan.spr) imports sailing and pricing functions that share a single calendar. The [module guide](docs/releases/v0.6.0.md) covers private bindings, initialization order, cycle diagnostics and early returns.
-
-## Editor
-
-Start the [language server](docs/releases/v0.7.0.md) with `build/spruce lsp`. It can find definitions and references, report compiler errors and check that a rename preserves lexical scope. [Try an unfinished call](docs/releases/v0.8.0.md) for completion, signature help, spelling corrections and links to open sibling modules.
-
-Run `mise run neovim` for a headless Neovim session.
+[Hearth](https://github.com/OneNoted/blood-hearth) steps through WebAssembly files instead of scripts, and [Shuttle](https://github.com/OneNoted/blood-shuttle) generates parsers if you want to start a language of your own. Both belong to a [collection of programs in Blood](https://github.com/OneNoted/blood-transfusions-boogaloo).
