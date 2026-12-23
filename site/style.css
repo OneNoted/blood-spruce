@@ -268,7 +268,7 @@ input[type="range"]:disabled { opacity: 0.4; }
 .call dd span::before { content: ""; padding-left: 1.5ch; }
 #printed { font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; margin-top: 6px; }
 #printed .later { color: #66766d; }
-.stale .track, .stale :is(.calls, .printed) > *, .stale #place { opacity: 0.4; }
+.stale .track, .stale :is(.calls, .printed, .place) > * { opacity: 0.4; }
 
 .pair {
   display: grid;
@@ -346,7 +346,8 @@ p code { font-size: 0.94em; font-weight: 600; }
   .top { padding-bottom: 16px; }
   .bar label, #first, #last { display: none; }
   .bar { padding: 8px 16px; gap: 6px 10px; }
-  .bar select { flex: 1; min-width: 0; padding-inline: 10px; }
+  .bar select { flex: 1; min-width: 0; padding-inline: 8px 2px; }
+  .bar :is(select, button) { font-size: 0.95rem; }
   .transport { display: grid; grid-template-columns: 1fr 1fr; }
 }
 

@@ -31,6 +31,7 @@ const spruce = await load(fetch(new URL('spruce.wasm', import.meta.url))).catch(
 
 let script = ''
 let lines = []
+let recordedRows = 1
 let answer = { output: '', diagnostics: [] }
 let moment = 0
 let moments = new Map()
@@ -137,7 +138,7 @@ function drawPrinted() {
 function drawChart() {
   if (!lines.length) return
   const inset = track.clientHeight < code.clientHeight ? 6 : 10
-  picture.draw({ lines, at: moment, crashed: crashed(), rows: script.split('\n').length, inset })
+  picture.draw({ lines, at: moment, crashed: bench.classList.contains('crashed'), rows: recordedRows, inset })
 }
 
 function keepInView(line) {
@@ -200,6 +201,7 @@ function run() {
   answer = recording.answer
   const compiled = recording.lines.length > 0
   bench.classList.toggle('stale', !compiled)
+  at('calls').inert = !compiled
   drawFlaw()
   const outcome = at('outcome')
   outcome.textContent = describeOutcome()
@@ -210,6 +212,8 @@ function run() {
     return
   }
   lines = recording.lines
+  recordedRows = script.split('\n').length
+  bench.classList.toggle('crashed', crashed())
   moments = new Map()
   slider.disabled = lines.length < 2
   go(last())
