@@ -498,8 +498,10 @@ pub fn Compiler.imports(mut c: Compiler) -> Vec<Import> fails { SyntaxError } {
         let binding = c.introduce(role)?
         c.expect(.Semicolon)?
         let module = c.spelling(target)
-        c.emit(.Load(.Local(c.modules.index_of(module) ?? 0)), target.at)
-        c.emit(.Bind, target.at)
+        if (try c.modules.index_of(module)) is .Ok(slot) {
+            c.emit(.Load(.Local(slot)), target.at)
+            c.emit(.Bind, target.at)
+        }
         c.enter(binding)
         let Binding { name, at, .. } = c.program.bindings[binding].clone()
         imports.push(Import { module, alias: name, at: target.at, alias_at: at })

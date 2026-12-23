@@ -139,13 +139,15 @@ priv fn Console.describe(c: Console, index: u64) -> str {
 }
 
 pub fn Console.place(c: Console) -> str {
-    let at = c.debugger.at()
+    let .Some(at) = c.debugger.at() else {
+        return "exit ${c.show(c.debugger.vm.result())} (${c.debugger.vm.steps} instructions)\n"
+    }
     let label = match c.debugger.halt {
         .Entry => "entry",
         .Step => "step",
         .Breakpoint => "breakpoint",
         .Fault(_) => "fault",
-        .Exit => return "exit ${c.show(c.debugger.vm.result())} (${c.debugger.vm.steps} instructions)\n",
+        .Exit => "exit",
     }
     let file = c.sources.find(at)
     let line = file.line(file.position(at - file.start).line)

@@ -89,11 +89,11 @@ pub fn Debugger.rewind(mut d: Debugger, to_breakpoint: bool) -> bool {
     now > entry
 }
 
-pub fn Debugger.at(d: Debugger) -> u64 {
+pub fn Debugger.at(d: Debugger) -> Option<u64> {
     match d.halt {
-        .Fault(crash) => crash.at,
-        .Exit => 0,
-        _ => d.program.code[d.vm.pc].statement ?? 0,
+        .Fault(crash) => .Some(crash.at),
+        .Exit => .None,
+        _ => d.program.code[d.vm.pc].statement,
     }
 }
 
@@ -126,12 +126,13 @@ pub fn Debugger.clear_breakpoints(mut d: Debugger, source: Source) {
 }
 
 pub fn Debugger.frame(d: Debugger, index: u64) -> Option<StackFrame> {
-    if d.halt is .Exit || index > d.vm.depth() { return .None }
+    let .Some(here) = d.at() else { return .None }
+    if index > d.vm.depth() { return .None }
     let position = d.vm.depth() - index
     let frame = d.vm.frames[position]
     let name = d.program.functions[frame.function].name.clone()
     if index == 0 {
-        return .Some(StackFrame { name, at: d.at(), frame, pc: d.vm.pc, end: d.vm.locals.len() })
+        return .Some(StackFrame { name, at: here, frame, pc: d.vm.pc, end: d.vm.locals.len() })
     }
     let inner = d.vm.frames[position + 1]
     let at = d.program.code[inner.called_at].at

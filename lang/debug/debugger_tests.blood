@@ -4,7 +4,7 @@ fn debugger(source: str) -> Debugger fails { Problem } { Debugger.new(compile(so
 
 fn sample(source: str) -> Source { Source.new("sample.spr", source.clone()) }
 
-fn line(d: Debugger, source: str) -> u64 { sample(source).position(d.at()).line + 1 }
+fn line(d: Debugger, source: str) -> u64 { sample(source).position(d.at() ?? 0).line + 1 }
 
 fn break_at(mut d: Debugger, source: str, line: u64, column: u64 = 1) -> bool {
     let .Some(stop) = d.stop_at(sample(source), Position { line: line - 1, column: column - 1 }) else { return false }
@@ -61,7 +61,7 @@ test "an empty program completes at launch and a fault keeps the operator's plac
     assert debugger("")?.halt is .Exit && Debugger.new(Program.new()).halt is .Exit
     let d = debugger("fn bad(){6/0} bad()")?
     d.advance(.Continue)
-    assert d.halt is .Fault(_) && d.at() == 10 && d.vm.depth() == 1
+    assert d.halt is .Fault(_) && d.at() == .Some(10) && d.vm.depth() == 1
     let spent = d.vm.steps
     d.advance(.Out)
     assert d.halt is .Fault(_) && d.vm.steps == spent
@@ -110,9 +110,9 @@ test "breakpoints of one module leave the others alone" {
         d.set_breakpoint(stop.pc, true)
     }
     d.advance(.Continue)
-    assert d.halt is .Breakpoint && project.sources.locate(d.at()) == "a.spr:2:1"
+    assert d.halt is .Breakpoint && project.sources.locate(d.at() ?? 0) == "a.spr:2:1"
     d.advance(.Over)
-    assert d.halt is .Breakpoint && project.sources.locate(d.at()) == "b.spr:2:2"
+    assert d.halt is .Breakpoint && project.sources.locate(d.at() ?? 0) == "b.spr:2:2"
     d.clear_breakpoints(project.sources.files[1])
     d.advance(.Continue)
     assert d.halt is .Breakpoint && d.vm.output == "8\n"
