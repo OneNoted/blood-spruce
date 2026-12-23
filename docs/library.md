@@ -21,6 +21,7 @@ spruce.run('print "hello"; 6 * 7')
 | `run(code, limit)` | Output, value, type and the number of instructions. `limit` is 1,000,000 if you leave it out. |
 | `record(code, limit)` | `lines`, with the line of every moment of the run, and the `answer` that `run` would give. `limit` is 100,000. |
 | `revisit(code, moves, limit)` | The state after that many moves: `output`, `steps` and `frames` |
+| `lastChange(code, moves, frame, variable, limit)` | The last of those moves that changed a variable, as `moves` and `line`, or `null`. `frame` and `variable` count into the answer of `revisit`. |
 
 A mistake has a message, a range and the calls that led to it. Lines and characters count from 0 and characters are UTF-16 units, so they fit JavaScript strings and most editors as they are.
 
@@ -34,6 +35,7 @@ A moment is a place where the debugger can stop: before each statement, at a cra
 const { lines, answer } = spruce.record(script)
 const crash = spruce.revisit(script, lines.length - 1)
 const before = spruce.revisit(script, lines.length - 2)
+const changed = spruce.lastChange(script, lines.length - 1, 0, 0)
 ```
 
 The calls are synchronous. A script can't touch the page, the network or the clock, `limit` bounds the time and the library never uses more than 256 MiB for values. Imports have nowhere to come from here and are reported as missing modules. The web server has to send the file as `application/wasm`.

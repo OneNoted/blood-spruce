@@ -7,7 +7,7 @@ Spruce now builds with [Blood](https://blood-lang.org) itself, and runs in a web
 ### New
 
 - A [playground in the browser](https://onenoted.github.io/blood-spruce/) runs a script while you type, marks mistakes in place, draws which line ran when, and steps back through the run.
-- `build/spruce.wasm` and `web/spruce.js` do the same for other pages, with the calls `run`, `check`, `record` and `revisit`.
+- `build/spruce.wasm` and `web/spruce.js` do the same for other pages, with the calls `run`, `check`, `record`, `revisit` and `lastChange`.
 - `spruce debug` without commands opens a prompt.
 - Watches can call the functions of the script.
 - `--steps N` sets the limit on instructions for `run`, `eval`, `filter`, `profile` and `debug`.

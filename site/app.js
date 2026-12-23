@@ -3,7 +3,6 @@ import { load } from './spruce.js'
 import { tint } from './tint.js'
 
 const LIMIT = 100_000
-const SEARCH_MS = 1500
 const LONGEST = 600
 const UNNAMED = { '<script>': 'the script', '<anonymous>': 'an unnamed function' }
 
@@ -45,11 +44,17 @@ function visit(index) {
   return moments.get(index)
 }
 
-function find(frames, { name, captured, depth }) {
-  const frame = frames.find((_, index) => depthOf(frames, index) === depth)
-  const here = frame?.variables.find((variable) => variable.name === name)
-  if (here || !captured) return here
-  return frames.flatMap(({ variables }) => variables).find((variable) => variable.name === name)
+function locate(frames, { name, captured, depth }) {
+  const indexIn = (frame) => frames[frame]?.variables.findIndex((variable) => variable.name === name) ?? -1
+  const usual = frames.length - 1 - depth
+  if (indexIn(usual) >= 0) return [usual, indexIn(usual)]
+  const other = captured ? frames.findIndex((_, frame) => indexIn(frame) >= 0) : -1
+  return other < 0 ? null : [other, indexIn(other)]
+}
+
+function find(frames, variable) {
+  const place = locate(frames, variable)
+  return place && frames[place[0]].variables[place[1]]
 }
 
 function describeFlaw() {
@@ -171,16 +176,18 @@ function go(target, why = {}) {
   if (lines[moment] !== null) keepInView(lines[moment])
 }
 
+function lastChange(variable, moves) {
+  const place = locate(visit(moves).frames, variable)
+  return place && spruce.lastChange(script, moves, ...place, LIMIT)
+}
+
 function goToChange(variable, key) {
-  const deadline = performance.now() + SEARCH_MS
-  const value = (index) => find(visit(index).frames, variable)?.value
-  const changedAt = (index) => index > 0 && value(index) !== value(index - 1)
-  let index = changedAt(moment) && value(moment - 1) !== undefined ? moment - 1 : moment
-  while (index > 0 && !changedAt(index) && performance.now() < deadline) index -= 1
-  if (index === 0 || !changedAt(index)) return go(index, { text: `${variable.name} has not changed since here` })
-  const line = lines[index - 1]
-  const verb = value(index - 1) === undefined ? 'set' : 'changed'
-  go(index, { text: `line ${line + 1} ${verb} ${variable.name}`, line })
+  let change = lastChange(variable, moment)
+  if (change?.moves === moment) change = lastChange(variable, moment - 1) ?? change
+  if (!change) return go(moment, { text: `${variable.name} is the same since the start` })
+  const { moves, line } = change
+  const verb = find(visit(moves - 1).frames, variable) ? 'changed' : 'set'
+  go(moves, { text: `line ${line + 1} ${verb} ${variable.name}`, line })
   const name = document.querySelector(`[data-key="${CSS.escape(key)}"]`)
   name?.focus({ preventScroll: true })
   name?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
