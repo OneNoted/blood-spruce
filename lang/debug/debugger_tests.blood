@@ -243,7 +243,7 @@ test "rewinding uses the current breakpoints" {
     assert d.rewind(true) && d.halt is .Entry
 }
 
-test "properties: rewinding a random walk always lands on an earlier stop of that walk" {
+test "properties: rewinding a random walk lands on its earlier stops, whatever was watched" {
     let source = "fn pay(x) { if x > 2 { return x; } x * 2 } var total = 0; for n in range(6) { total = total + pay(n); print total; } total"
     let program = compile(source)?
     verify.property(seed: 7, trials: 40) { mut t =>
@@ -252,6 +252,7 @@ test "properties: rewinding a random walk always lands on an earlier stop of tha
         for _ in 0..t.uint_span(1, 40) {
             d.advance(.Into)
             if d.ended() { break }
+            if t.pick(3) == 0 { let _ = try d.watch(0, "range(3000)") }
             stops.push((d.vm.steps, d.vm.output.clone()))
         }
         let ok = true
