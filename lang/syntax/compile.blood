@@ -79,9 +79,13 @@ priv fn Compiler.spelling(c: Compiler, token: Token) -> str {
     c.text[token.at - c.start..token.end - c.start].clone()
 }
 
-priv fn Compiler.emit(mut c: Compiler, op: Op, at: u64) -> u64 {
+priv fn Compiler.emit(mut c: Compiler, op: Op, at: u64) {
     let statement = std.mem.replace(mut c.statement, .None)
     c.program.code.push(Instruction { op, at, scope: c.context.innermost, statement })
+}
+
+priv fn Compiler.emit_jump(mut c: Compiler, op: Op, at: u64) -> u64 {
+    c.emit(op, at)
     c.program.code.len() - 1
 }
 
@@ -170,7 +174,7 @@ priv fn Compiler.expression(mut c: Compiler, minimum: u8, depth: u64) fails { Sy
         .Minus | .Not => {
             let at = c.take().at
             c.expression(PREFIX, depth + 1)?
-            let _ = c.emit(if kind == .Not { .Not } else { .Negate }, at)
+            c.emit(if kind == .Not { .Not } else { .Negate }, at)
         },
         .Fn => {
             let at = c.take().at
@@ -185,7 +189,7 @@ priv fn Compiler.expression(mut c: Compiler, minimum: u8, depth: u64) fails { Sy
 
 priv fn Compiler.constant(mut c: Compiler, op: Op) {
     let at = c.take().at
-    let _ = c.emit(op, at)
+    c.emit(op, at)
 }
 
 priv fn Compiler.number(mut c: Compiler) fails { SyntaxError } {
@@ -217,11 +221,11 @@ priv fn Compiler.operators(mut c: Compiler, minimum: u8, depth: u64) fails { Syn
         c.here += 1
         if op is .Binary(_) {
             c.expression(priority + 1, depth + 1)?
-            let _ = c.emit(op, token.at)
+            c.emit(op, token.at)
         } else {
-            let branch = c.emit(op, token.at)
+            let branch = c.emit_jump(op, token.at)
             c.expression(priority + 1, depth + 1)?
-            let _ = c.emit(.CheckFlag, token.at)
+            c.emit(.CheckFlag, token.at)
             c.land(branch)
         }
     }
@@ -234,9 +238,9 @@ priv fn Compiler.subscript(mut c: Compiler, depth: u64) fails { SyntaxError } {
     if c.accept(.Colon) {
         let end = !c.next_is(.CloseBracket)
         if end { c.expression(0, depth)? }
-        let _ = c.emit(.Slice { start, end }, at)
+        c.emit(.Slice { start, end }, at)
     } else {
-        let _ = c.emit(.Index, at)
+        c.emit(.Index, at)
     }
     c.expect(.CloseBracket)?
 }
@@ -257,7 +261,7 @@ priv fn Compiler.arguments(mut c: Compiler, depth: u64) fails { SyntaxError } {
     }
     c.expect(.CloseParen)?
     c.calls.truncate(level)
-    let _ = c.emit(.Call(count), at)
+    c.emit(.Call(count), at)
 }
 
 priv fn Compiler.list(mut c: Compiler, depth: u64) fails { SyntaxError } {
@@ -269,7 +273,7 @@ priv fn Compiler.list(mut c: Compiler, depth: u64) fails { SyntaxError } {
         if !c.accept(.Comma) { break }
     }
     c.expect(.CloseBracket)?
-    let _ = c.emit(.List(count), at)
+    c.emit(.List(count), at)
 }
 
 priv fn Compiler.dictionary(mut c: Compiler, depth: u64) fails { SyntaxError } {
@@ -284,14 +288,14 @@ priv fn Compiler.dictionary(mut c: Compiler, depth: u64) fails { SyntaxError } {
         if !c.accept(.Comma) { break }
     }
     c.expect(.CloseBrace)?
-    let _ = c.emit(.Dict(count), at)
+    c.emit(.Dict(count), at)
 }
 
 priv fn Compiler.function(mut c: Compiler, at: u64, declared: Option<u64>, depth: u64) fails { SyntaxError } {
     if depth >= DEPTH_LIMIT { fail SyntaxError { at, mistake: .TooDeep } }
     let outside = c.context
     let id = c.program.functions.len()
-    let _ = c.emit(.Function(id), at)
+    c.emit(.Function(id), at)
     c.context = Context { function: id, loops: 0, block: outside.innermost, slots: 1, ..outside }
     let name = "<anonymous>"
     if declared is .Some(declaration) {
@@ -318,7 +322,7 @@ priv fn Compiler.function(mut c: Compiler, at: u64, declared: Option<u64>, depth
     }
     c.expect(.CloseParen)?
     let _ = c.block(depth)?
-    let _ = c.emit(.Return, c.tokens[c.here - 1].at)
+    c.emit(.Return, c.tokens[c.here - 1].at)
     c.program.functions[id].end = c.program.code.len()
     c.context = outside
 }
@@ -328,7 +332,7 @@ priv fn Compiler.block(mut c: Compiler, depth: u64) -> bool fails { SyntaxError 
     let outside = c.context
     c.context.block = outside.innermost
     let gives_value = c.statements(depth)?
-    if c.context.slots > outside.slots { let _ = c.emit(.Release(outside.slots), c.peek().at) }
+    if c.context.slots > outside.slots { c.emit(.Release(outside.slots), c.peek().at) }
     c.context = outside
     c.expect(.CloseBrace)?
     gives_value
@@ -338,7 +342,7 @@ priv fn Compiler.statements(mut c: Compiler, depth: u64) -> bool fails { SyntaxE
     loop {
         let next = c.peek()
         if next.kind is .End | .CloseBrace {
-            let _ = c.emit(.Constant(.Nil), next.at)
+            c.emit(.Constant(.Nil), next.at)
             return false
         }
         c.statement = .Some(next.at)
@@ -360,25 +364,25 @@ priv fn Compiler.statement(mut c: Compiler, depth: u64) -> bool fails { SyntaxEr
             if c.context.loops == 0 { fail c.wrong(.LoopControlOutsideLoop) }
             c.here += 1
             c.expect(.Semicolon)?
-            let _ = c.emit(if token.kind == .Break { .Break } else { .Continue }, token.at)
+            c.emit(if token.kind == .Break { .Break } else { .Continue }, token.at)
         },
         .Return => {
             if c.program.functions[c.context.function].is_script { fail c.wrong(.ReturnOutsideFunction) }
             c.here += 1
-            if c.next_is(.Semicolon) { let _ = c.emit(.Constant(.Nil), token.at) } else { c.expression(0, depth)? }
+            if c.next_is(.Semicolon) { c.emit(.Constant(.Nil), token.at) } else { c.expression(0, depth)? }
             c.expect(.Semicolon)?
-            let _ = c.emit(.Return, token.at)
+            c.emit(.Return, token.at)
         },
         .Print => {
             c.here += 1
             c.expression(0, depth)?
             c.expect(.Semicolon)?
-            let _ = c.emit(.Print, token.at)
+            c.emit(.Print, token.at)
         },
         .If => {
             if !c.conditional(depth + 1, true)? {
                 let _ = c.accept(.Semicolon)
-                let _ = c.emit(.Discard, token.at)
+                c.emit(.Discard, token.at)
                 return false
             }
             c.operators(0, depth)?
@@ -394,7 +398,7 @@ priv fn Compiler.statement(mut c: Compiler, depth: u64) -> bool fails { SyntaxEr
 
 priv fn Compiler.ends_block(mut c: Compiler, at: u64) -> bool {
     if !c.accept(.Semicolon) { return true }
-    let _ = c.emit(.Discard, at)
+    c.emit(.Discard, at)
     false
 }
 
@@ -408,7 +412,7 @@ priv fn Compiler.declaration(mut c: Compiler, role: Role, depth: u64) fails { Sy
 }
 
 priv fn Compiler.bind(mut c: Compiler, binding: u64) {
-    let _ = c.emit(.Bind, c.program.bindings[binding].at)
+    c.emit(.Bind, c.program.bindings[binding].at)
     c.enter(binding)
 }
 
@@ -428,15 +432,15 @@ priv fn Compiler.assignment(mut c: Compiler, depth: u64) fails { SyntaxError } {
     c.here += 2
     c.expression(0, depth)?
     c.expect(.Semicolon)?
-    let _ = c.emit(.Store(c.program.place(id, c.context.function)), token.at)
+    c.emit(.Store(c.program.place(id, c.context.function)), token.at)
 }
 
 priv fn Compiler.conditional(mut c: Compiler, depth: u64, may_skip: bool) -> bool fails { SyntaxError } {
     let at = c.take().at
     c.expression(0, depth)?
-    let skip = c.emit(.Unless(0), at)
+    let skip = c.emit_jump(.Unless(0), at)
     let gives_value = c.block(depth)?
-    let jump = c.emit(.Jump(0), c.peek().at)
+    let jump = c.emit_jump(.Jump(0), c.peek().at)
     c.land(skip)
     let complete = true
     if c.accept(.Else) {
@@ -444,7 +448,7 @@ priv fn Compiler.conditional(mut c: Compiler, depth: u64, may_skip: bool) -> boo
         else { let _ = c.block(depth)? }
     } else {
         if !may_skip || gives_value { fail c.wrong(.Expected("'else'")) }
-        let _ = c.emit(.Constant(.Nil), at)
+        c.emit(.Constant(.Nil), at)
         complete = false
     }
     c.land(jump)
@@ -455,8 +459,8 @@ priv fn Compiler.while_loop(mut c: Compiler, depth: u64) fails { SyntaxError } {
     let at = c.take().at
     let start = c.program.code.len()
     c.expression(0, depth)?
-    let skip = c.emit(.Unless(0), at)
-    let enter = c.emit(.Loop { start, end: 0 }, at)
+    let skip = c.emit_jump(.Unless(0), at)
+    let enter = c.emit_jump(.Loop { start, end: 0 }, at)
     c.loop_body(at, depth)?
     c.land(skip)
     c.land(enter)
@@ -467,7 +471,7 @@ priv fn Compiler.for_loop(mut c: Compiler, depth: u64) fails { SyntaxError } {
     let binding = c.introduce(.Iterator)?
     c.expect(.In)?
     c.expression(0, depth)?
-    let start = c.emit(.For(0), at)
+    let start = c.emit_jump(.For(0), at)
     let outside = c.context
     c.enter(binding)
     c.loop_body(at, depth)?
@@ -479,7 +483,7 @@ priv fn Compiler.loop_body(mut c: Compiler, at: u64, depth: u64) fails { SyntaxE
     c.context.loops += 1
     let _ = c.block(depth)?
     c.context.loops -= 1
-    let _ = c.emit(.Continue, at)
+    c.emit(.Continue, at)
 }
 
 pub struct Import { pub module: str, pub alias: str, pub at: u64, pub alias_at: u64 }
@@ -494,8 +498,8 @@ pub fn Compiler.imports(mut c: Compiler) -> Vec<Import> fails { SyntaxError } {
         let binding = c.introduce(role)?
         c.expect(.Semicolon)?
         let module = c.spelling(target)
-        let _ = c.emit(.Load(.Local(c.modules.index_of(module) ?? 0)), target.at)
-        let _ = c.emit(.Bind, target.at)
+        c.emit(.Load(.Local(c.modules.index_of(module) ?? 0)), target.at)
+        c.emit(.Bind, target.at)
         c.enter(binding)
         let Binding { name, at, .. } = c.program.bindings[binding].clone()
         imports.push(Import { module, alias: name, at: target.at, alias_at: at })
@@ -510,11 +514,11 @@ pub fn Compiler.body(mut c: Compiler) fails { SyntaxError } {
     let _ = c.statements(0)?
     if !c.next_is(.End) { fail c.wrong(.TrailingInput) }
     let results = c.modules.len()
-    if c.context.slots > results { let _ = c.emit(.Release(results), c.peek().at) }
+    if c.context.slots > results { c.emit(.Release(results), c.peek().at) }
 }
 
 pub fn Compiler.keep_result(mut c: Compiler) {
-    let _ = c.emit(.Bind, c.peek().at)
+    c.emit(.Bind, c.peek().at)
 }
 
 pub fn Compiler.watch(mut c: Compiler, names: [str]) fails { SyntaxError } {
