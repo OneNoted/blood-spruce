@@ -106,4 +106,5 @@ test "a wrong command line exits with 2" {
         assert spruce_with(line.split(" "), [])?.status == 2
     }
     assert spruce_with(["--help"], [])?.status == 0
+    assert spruce_with(["--version"], [])?.out.starts_with("spruce ")
 }

@@ -1,5 +1,7 @@
 Package {
     name: "spruce.app"
+    version: "0.11.0"
+    src: "app"
     entry: "spruce.app.main"
     deps: [
         Dep { name: "spruce" }

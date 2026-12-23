@@ -8,7 +8,7 @@ run = "blood lint $(git ls-files '*.blood')"
 run = "blood test"
 
 [tasks.build]
-run = "mkdir -p build && blood build spruce.app.main -o build/spruce"
+run = "mkdir -p build && blood build -o build/spruce"
 
 [tasks.run]
 run = "blood run spruce.app.main --"
@@ -25,7 +25,7 @@ run = "nvim --headless -u NONE -i NONE -n -l tests/oracle/dap.lua"
 
 [tasks.wasm]
 description = "Build the library a browser can load"
-run = "mkdir -p build && blood build spruce.web --target wasm32-unknown-unknown --emit cdylib -o build/spruce.wasm"
+run = "mkdir -p build && blood build spruce.web --target wasm32-unknown-unknown --emit cdylib --opt z -o build/spruce.wasm"
 
 [tasks.node]
 description = "Call the WebAssembly library from Node"

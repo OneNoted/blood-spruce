@@ -1,5 +1,6 @@
 Package {
     name: "spruce.web"
+    version: "0.11.0"
     caps: []
     deps: [Dep { name: "spruce" }]
     ffi: Ffi { symbols: ["spruce_*"] }

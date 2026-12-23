@@ -1,5 +1,7 @@
 namespace spruce.app
 
+priv const VERSION: str = "0.11.0"
+
 @derive(cli.Command)
 @cli.Command(name: "spruce", about: "A small scripting language with a debugger that can run backwards")
 pub enum Command {
@@ -64,7 +66,9 @@ pub struct Debugging {
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { respond(std.os.args()) }
 
 pub fn respond(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
-    let command = try { cli.parse<Command>(args)? } catch { usage => return cli.report(usage) }
+    let command = try { cli.parse_versioned<Command>("spruce", "spruce $VERSION", args)? } catch {
+        usage => return cli.report(usage)
+    }
     try { perform(command)? } catch {
         Failure { message } => {
             std.sys.Stdio.eprintln(message.trim_end())
