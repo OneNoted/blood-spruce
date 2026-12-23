@@ -14,6 +14,12 @@ pub fn c_revisit(text: [u8], limit: u32, moves: u32, mut out: [u8]) -> u32 {
     write(revisit(decode(text), limit.to_u64(), moves.to_u64()), mut out)
 }
 
+@export("spruce_last_change")
+pub fn c_last_change(text: [u8], limit: u32, moves: u32, frame: u32, variable: u32, mut out: [u8]) -> u32 {
+    let found = last_change(decode(text), limit.to_u64(), moves.to_u64(), frame.to_u64(), variable.to_u64())
+    write(found, mut out)
+}
+
 priv fn decode(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }
 
 pub fn write<T: std.Json>(answer: T, mut out: [u8]) -> u32 {

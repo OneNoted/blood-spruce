@@ -31,15 +31,20 @@ priv fn current_line(d: spruce.Debugger, source: spruce.Source) -> Option<u64> {
     .Some(source.position(at).line)
 }
 
-pub fn revisit(text: str, limit: u64, moves: u64) -> Moment {
-    let project = spruce.Project.new("<code>")
-    let program = compile(mut project, text) catch { Answer { .. } => return Moment {} }
-    let source: view spruce.Source = project.sources.files[0]
+priv fn replay(move program: spruce.Program, limit: u64, moves: u64) -> spruce.Debugger {
     let d = spruce.Debugger.new(program, limit)
     for _ in 0..moves {
         if d.ended() { break }
         d.advance(.Into)
     }
+    d
+}
+
+pub fn revisit(text: str, limit: u64, moves: u64) -> Moment {
+    let project = spruce.Project.new("<code>")
+    let program = compile(mut project, text) catch { Answer { .. } => return Moment {} }
+    let source: view spruce.Source = project.sources.files[0]
+    let d = replay(program, limit, moves)
     let frames = [describe(d, source, index) for index in 0..d.stack().len()]
     Moment { output: d.vm.output.clone(), steps: d.vm.steps, frames }
 }
@@ -51,4 +56,44 @@ priv fn describe(d: spruce.Debugger, source: spruce.Source, index: u64) -> Frame
     ]
     let frame = d.stack()[index].clone()
     Frame { name: frame.name.clone(), start: source.position(frame.at), variables }
+}
+
+priv struct Sought { name: str, captured: bool, depth: u64 }
+
+priv fn Sought.value(s: Sought, d: spruce.Debugger) -> Option<spruce.Value> {
+    let depth = d.vm.depth()
+    if s.depth <= depth && value_of(d, depth - s.depth, s.name) is .Some(value) { return .Some(value) }
+    if !s.captured { return .None }
+    for index in 0..depth + 1 { if value_of(d, index, s.name) is .Some(value) { return .Some(value) } }
+    .None
+}
+
+priv fn value_of(d: spruce.Debugger, frame: u64, name: str) -> Option<spruce.Value> {
+    for v in d.variables(frame) { if v.name == name { return .Some(v.value) } }
+    .None
+}
+
+pub fn last_change(text: str, limit: u64, moves: u64, frame: u64, variable: u64) -> Option<u64> {
+    let project = spruce.Project.new("<code>")
+    let program = compile(mut project, text) catch { Answer { .. } => return .None }
+    let there = replay(program.clone(), limit, moves)
+    let spruce.Variable { name, captured, .. } = there.variables(frame).get_cloned(variable)?
+    let sought = Sought { name, captured, depth: there.vm.depth() - frame }
+    let d = spruce.Debugger.new(program, limit)
+    let value = sought.value(d)
+    let before = value.map({ move v => shown(d.vm, v) })
+    let collections = d.vm.heap.collections
+    let last: Option<u64> = .None
+    for number in 1..moves + 1 {
+        if d.ended() { break }
+        d.advance(.Into)
+        let now = sought.value(d)
+        if now == value && d.vm.heap.collections == collections { continue }
+        value = now
+        collections = d.vm.heap.collections
+        let after = value.map({ move v => shown(d.vm, v) })
+        if after != before { last = .Some(number) }
+        before = after
+    }
+    last
 }

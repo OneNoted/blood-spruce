@@ -3,7 +3,7 @@ namespace spruce
 @derive(Copy, Eq)
 pub struct Ref { index: u64 }
 
-@derive(Copy, Default)
+@derive(Copy, Default, Eq)
 pub enum Value {
     @std.Default(default) Nil
     Flag(bool)

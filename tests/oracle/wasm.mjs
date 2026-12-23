@@ -16,9 +16,10 @@ assert.equal(spruce.run("for i in range(3000) { print i; }").output.split("\n").
 const shop = readFileSync("examples/shop.spr", "utf8");
 const { lines, answer } = spruce.record(shop);
 assert.equal(answer.diagnostics[0].message, 'missing key "jam"');
-const stockAt = (moves) => spruce.revisit(shop, moves).frames.at(-1)?.variables.find(({ name }) => name === "stock")?.value;
-const sold = lines.findLastIndex((_, moves) => stockAt(moves) === 'dict {"tea": 4}');
-assert.ok(sold > 0 && sold < lines.length - 1);
+const stockAt = (moves) => spruce.revisit(shop, moves).frames[0].variables.findIndex(({ name }) => name === "stock");
+const changes = [lines.length];
+while (changes.length < 4) changes.push(spruce.lastChange(shop, changes.at(-1) - 1, 0, stockAt(changes.at(-1) - 1)));
+assert.deepEqual(changes.slice(1).map((moves) => lines[moves - 1] + 1), [5, 6, 5]);
 
 const started = performance.now();
 for (const endless of ["while true {}", "let xs = range(60000); while true { to_json(xs); }"]) {

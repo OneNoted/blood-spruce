@@ -29,6 +29,7 @@ priv fn Pool.sweep<T: std.Default + std.Storable>(mut p: Pool<T>) {
 }
 
 pub struct Heap {
+    pub collections: u64 = 0
     priv texts: Pool<Text> = Pool {}
     priv lists: Pool<List> = Pool {}
     priv dicts: Pool<Dict> = Pool {}
@@ -239,6 +240,7 @@ pub fn Heap.collect(mut h: Heap, move roots: Roots) fails { Fault } {
     h.closures.sweep()
     h.cells.sweep()
     if h.used > MEMORY_LIMIT { fail .MemoryLimit }
+    h.collections += 1
     h.collect_at = std.num.max(h.used * 2, FIRST_COLLECTION)
 }
 

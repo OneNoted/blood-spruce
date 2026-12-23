@@ -35,5 +35,7 @@ export async function load(source) {
     run: (code, limit = 1_000_000) => ask(wasm.spruce_run, code, limit),
     record: (code, limit = 100_000) => ask(wasm.spruce_record, code, limit),
     revisit: (code, moves, limit = 100_000) => ask(wasm.spruce_revisit, code, limit, moves),
+    lastChange: (code, moves, frame, variable, limit = 100_000) =>
+      ask(wasm.spruce_last_change, code, limit, moves, frame, variable),
   }
 }
