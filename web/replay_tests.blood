@@ -1,0 +1,59 @@
+namespace spruce.web
+
+const SHOP: str = """
+    var jam = 3;
+    fn sell(n) {
+        jam = jam - n;
+        10 / jam
+    }
+    for n in [1, 2] { print sell(n); }
+    """
+
+test "a recording has the line of every stop, and none once the script is over" {
+    let recording = record("let a = 1;\nprint a;\n\na + 1", 1000)
+    assert recording.lines == [.Some(0), .Some(1), .Some(3), .None]
+    assert recording.answer.output == "1\n" && recording.answer.value == .Some("2")
+    assert record("", 1000).lines == [.None]
+}
+
+test "a crash is the last stop of a recording" {
+    let recording = record(SHOP, 1000)
+    assert recording.lines[recording.lines.len() - 1] == .Some(3)
+    assert recording.answer.output == "5\n" && recording.answer.diagnostics[0].message == "division by zero"
+    let endless = record("while true {}", 500)
+    assert endless.answer.diagnostics[0].message == "instruction limit reached"
+}
+
+test "a script that does not compile records nothing" {
+    let recording = record("let a =", 1000)
+    assert recording.lines.is_empty() && recording.answer.diagnostics.len() == 1
+    assert revisit("let a =", 1000, 3).frames.is_empty()
+}
+
+test "a moment shows each call with its variables" {
+    let last = record(SHOP, 1000).lines.len() - 1
+    let crash = revisit(SHOP, 1000, last)
+    assert crash.output == "5\n"
+    assert [frame.name.clone() for frame in crash.frames] == ["sell", "<script>"]
+    assert crash.frames[1].start.line == 5
+    let jam = crash.frames[0].variables.find({ v => v.name == "jam" }).get()?
+    assert jam.value == "0" && jam.type == "int" && jam.captured
+    let start = revisit(SHOP, 1000, 2)
+    assert start.frames[0].name == "sell" && start.frames[0].variables.any({ v => v.name == "jam" && v.value == "3" })
+    assert revisit(SHOP, 1000, last + 9).steps == crash.steps
+}
+
+test "revisiting reaches the same moments as rewinding" {
+    let project = spruce.Project.new("<code>")
+    let program = compile(mut project, SHOP) ?? { fail std.NotFound {} }
+    let d = spruce.Debugger.new(program)
+    while !d.ended() { d.advance(.Into) }
+    let moves = record(SHOP, 1000).lines.len() - 1
+    while d.rewind(false) {
+        moves -= 1
+        let moment = revisit(SHOP, 1000, moves)
+        assert moment.steps == d.vm.steps && moment.output == d.vm.output
+        assert moment.frames.len() == d.stack().len()
+    }
+    assert moves == 0
+}

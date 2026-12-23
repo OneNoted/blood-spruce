@@ -25,15 +25,24 @@ pub fn run(text: str, limit: u64) -> Answer {
     let project = spruce.Project.new("<code>")
     let program = compile(mut project, text) catch { refused => return refused }
     let vm = spruce.Machine.new(program, limit)
-    try { vm.run(program)? } catch {
-        crash => return Answer {
-            output: vm.output.clone(), steps: vm.steps, diagnostics: [diagnose(project.sources, crash.problem())],
-        },
-    }
+    try { vm.run(program)? } catch { crash => return broken_off(vm, project.sources, crash) }
+    finished(vm)
+}
+
+priv fn finished(vm: spruce.Machine) -> Answer {
     let result = vm.result()
-    let value = ""
-    vm.heap.show(result, mut value)
+    let value = shown(vm, result)
     Answer { output: vm.output.clone(), value: .Some(value), type: .Some(result.type_name()), steps: vm.steps }
+}
+
+priv fn broken_off(vm: spruce.Machine, sources: spruce.Sources, crash: spruce.Crash) -> Answer {
+    Answer { output: vm.output.clone(), steps: vm.steps, diagnostics: [diagnose(sources, crash.problem())] }
+}
+
+priv fn shown(vm: spruce.Machine, value: spruce.Value) -> str {
+    let out = ""
+    vm.heap.show(value, mut out)
+    out
 }
 
 priv fn compile(mut project: spruce.Project, text: str) -> spruce.Program fails { Answer } {

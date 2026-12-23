@@ -1,17 +1,23 @@
 namespace spruce.web
 
 @export("spruce_run")
-pub fn c_run(text: [u8], limit: u32, mut out: [u8]) -> u32 { write(answer(text, .Some(limit.to_u64())), mut out) }
+pub fn c_run(text: [u8], limit: u32, mut out: [u8]) -> u32 { write(run(decode(text), limit.to_u64()), mut out) }
 
 @export("spruce_check")
-pub fn c_check(text: [u8], mut out: [u8]) -> u32 { write(answer(text, .None), mut out) }
+pub fn c_check(text: [u8], mut out: [u8]) -> u32 { write(check(decode(text)), mut out) }
 
-pub fn answer(bytes: [u8], limit: Option<u64>) -> str {
-    let text = std.text.from_utf8_lossy(bytes)
-    std.json.encode(if limit is .Some(steps) { run(text, steps) } else { check(text) })
+@export("spruce_record")
+pub fn c_record(text: [u8], limit: u32, mut out: [u8]) -> u32 { write(record(decode(text), limit.to_u64()), mut out) }
+
+@export("spruce_revisit")
+pub fn c_revisit(text: [u8], limit: u32, moves: u32, mut out: [u8]) -> u32 {
+    write(revisit(decode(text), limit.to_u64(), moves.to_u64()), mut out)
 }
 
-pub fn write(json: str, mut out: [u8]) -> u32 {
+priv fn decode(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }
+
+pub fn write<T: std.Json>(answer: T, mut out: [u8]) -> u32 {
+    let json = std.json.encode(answer)
     if json.len() <= out.len() { for i in 0..json.len() { out[i] = json.byte(i) } }
     json.len().to_u32()
 }

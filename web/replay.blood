@@ -1,0 +1,54 @@
+namespace spruce.web
+
+@derive(std.Json)
+pub struct Recording { pub lines: Vec<Option<u64>> = [], pub answer: Answer }
+
+@derive(std.Json)
+pub struct Variable { pub name: str, pub value: str, pub type: str, pub captured: bool }
+
+@derive(std.Json)
+pub struct Frame { pub name: str, pub start: spruce.Position, pub variables: Vec<Variable> }
+
+@derive(std.Json)
+pub struct Moment { pub output: str = "", pub steps: u64 = 0, pub frames: Vec<Frame> = [] }
+
+pub fn record(text: str, limit: u64) -> Recording {
+    let project = spruce.Project.new("<code>")
+    let program = compile(mut project, text) catch { refused => return Recording { answer: refused } }
+    let source: view spruce.Source = project.sources.files[0]
+    let d = spruce.Debugger.new(program, limit)
+    let lines: Vec<Option<u64>> = [current_line(d, source)]
+    while !d.ended() {
+        d.advance(.Into)
+        lines.push(current_line(d, source))
+    }
+    let answer = if d.halt is .Fault(crash) { broken_off(d.vm, project.sources, crash) } else { finished(d.vm) }
+    Recording { lines, answer }
+}
+
+priv fn current_line(d: spruce.Debugger, source: spruce.Source) -> Option<u64> {
+    let .Some(at) = d.at() else { return .None }
+    .Some(source.position(at).line)
+}
+
+pub fn revisit(text: str, limit: u64, moves: u64) -> Moment {
+    let project = spruce.Project.new("<code>")
+    let program = compile(mut project, text) catch { Answer { .. } => return Moment {} }
+    let source: view spruce.Source = project.sources.files[0]
+    let d = spruce.Debugger.new(program, limit)
+    for _ in 0..moves {
+        if d.ended() { break }
+        d.advance(.Into)
+    }
+    let frames = [describe(d, source, index) for index in 0..d.stack().len()]
+    Moment { output: d.vm.output.clone(), steps: d.vm.steps, frames }
+}
+
+priv fn describe(d: spruce.Debugger, source: spruce.Source, index: u64) -> Frame {
+    let variables = [
+        Variable { name: v.name.clone(), value: shown(d.vm, v.value), type: v.value.type_name(), captured: v.captured }
+        for v in d.variables(index)
+    ]
+    let frame = d.stack()[index].clone()
+    Frame { name: frame.name.clone(), start: source.position(frame.at), variables }
+}
