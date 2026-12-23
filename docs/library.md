@@ -59,4 +59,4 @@ pub fn main() needs { std.sys.Stdio } fails { spruce.SyntaxError, spruce.Crash, 
 }
 ```
 
-A `Project` collects the source and says which module it wants next, a `Machine` runs the `Program`, and a `Debugger` moves a machine forwards and backwards. The package has no access to files, network or clock.
+A `Project` collects the source and says which module it wants next, a `Machine` runs the `Program`, and a `Debugger` moves a machine forwards and backwards. No function of the package needs a file, the network or a clock.

@@ -134,6 +134,7 @@ $ spruce deps examples/ferry/trips.spr
 | Memory for values | 256 MiB |
 | Source of a script and its modules | 1 MiB in 64 files |
 | One text, or a JSON document | 1 MiB |
+| Everything printed, in the debugger and the playground | 1 MiB |
 | Items from one `range` | 65,536 |
 | Lists and dictionaries inside each other | 64 |
 | Calls inside each other | 256 |

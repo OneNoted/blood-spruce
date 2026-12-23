@@ -29,7 +29,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 
 git clone https://github.com/OneNoted/blood-spruce
 cd blood-spruce
-blood pkg fetch
+blood pkg update
 mkdir -p build
 blood build -o build/spruce
 export PATH="$PWD/build:$PATH"
@@ -88,7 +88,7 @@ The compiler turns a script into bytecode in one pass, and a stack machine execu
 | [`web/`](web/) | The WebAssembly library and its JavaScript module |
 | [`site/`](site/) | The web page |
 
-If you read [Blood](https://blood-lang.org), look at `lang/`. It declares `caps: []`, so the compiler refuses any access to files, network or clock, and that is why replaying a run is safe. Operations, tokens and mistakes are enums, the profiler and the debugger are plain loops around `Machine.step`, and the machine has its own mark-and-sweep heap. Property tests compare it with Blood's own arithmetic, text and list operations. `mise run check`, `test` and `site` run what CI runs.
+If you read [Blood](https://blood-lang.org), look at `lang/`. A function that touches a file, the network or a clock has to say so with `needs`, which the compiler checks. None in there does, and that is why replaying a run is safe. Operations, tokens and mistakes are enums, the profiler and the debugger are plain loops around `Machine.step`, and the machine has its own mark-and-sweep heap. Property tests compare it with Blood's own arithmetic, text and list operations. `mise run check`, `test` and `site` run what CI runs.
 
 ## Limits
 
