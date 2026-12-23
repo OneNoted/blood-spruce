@@ -1,0 +1,14 @@
+var row = [7, 2, 9, 4, 1, 8, 3];
+
+var end = len(row) - 1;
+while end > 0 {
+    for i in range(end) {
+        let left = row[i];
+        let right = row[i + 1];
+        if left > right {
+            row = put(put(row, i, right), i + 1, left);
+        }
+    }
+    end = end - 1;
+}
+print row;

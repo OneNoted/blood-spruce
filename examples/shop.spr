@@ -1,0 +1,14 @@
+var stock = dict { "tea": 6, "jam": 4 };
+
+fn sell(item, count) {
+    let left = stock[item] - count;
+    stock = if left == 0 { remove(stock, item) } else { put(stock, item, left) };
+    left
+}
+
+let orders = ["2 tea", "1 jam", "3 jam", "1 tea", "2 jam"];
+for order in orders {
+    let words = split(order, " ");
+    let left = sell(words[1], int(words[0]));
+    print order + " sold, " + str(left) + " left";
+}

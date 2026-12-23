@@ -18,11 +18,25 @@ test "the examples print what their guides promise" {
         assert output("examples/tides.spr")? == "Åsen 06:00–07:00\nGrey Sound 07:00–09:00\nSouth Bar closed\n"
         assert output("examples/fare.spr")? == "fare in crowns\n70\n"
         assert output("examples/ledger.spr")? == "posted\ndeclined\nposted\nposted\n"
+        assert output("examples/sort.spr")? == "[1, 2, 3, 4, 7, 8, 9]\n"
         assert output("examples/ferry/trips.spr")? == "[{\"departure\":975,\"price\":54},{\"departure\":990,\"price\":36}]\n"
         let primes: Vec<str> = ["$n" for n in 2u64..101 if [d for d in 2..n if n % d == 0].is_empty()]
         assert output("examples/primes.spr")? == "${std.text.join(primes, "\n")}\ncount\n${primes.len()}\n"
         let times: Vec<str> = ["${i * 13}" for i in 1u64..14 if i * 13 < 50 || i * 13 >= 80]
         assert output("examples/route.spr")? == "${std.text.join(times, "\n")}\ndepartures\n${times.len()}\n"
+    }
+}
+
+test "the shop fails on its last order, and reversing finds the sale that lost the jam" {
+    provide { std.sys.Host } {
+        let project = open("examples/shop.spr")?
+        let console = Console.new(project.sources, compile(project)?)
+        let said = [console.obey(Order.parse(order)?)? for order in [
+            "continue", "break 6", "reverse", "watch stock", "reverse", "watch stock", "reverse", "watch stock",
+        ]]
+        assert said[0].ends_with("missing key \"jam\"\n")
+        assert said[3] == "dict {\"tea\": 3}\n" && said[5] == "dict {\"tea\": 4}\n"
+        assert said[7] == "dict {\"jam\": 3, \"tea\": 4}\n"
     }
 }
 
