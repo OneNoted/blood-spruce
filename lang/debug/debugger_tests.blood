@@ -189,6 +189,21 @@ test "a watch may call program functions without changing the program" {
     assert d.vm.result() is .Integer(1)
 }
 
+test "looking at a large value costs the program no instructions" {
+    let source = "let xs=range(60000);\nlet n=1;\nlet m=n+1;\nm"
+    let looked = debugger(source)?
+    let plain = debugger(source)?
+    looked.advance(.Over)
+    plain.advance(.Over)
+    assert watched(mut looked, 0, "len(xs)") == "60000"
+    let _ = looked.watch(0, "xs")?
+    let _ = looked.watch(0, "to_json(xs)")?
+    looked.advance(.Over)
+    plain.advance(.Over)
+    assert looked.vm.steps == plain.vm.steps
+    assert looked.rewind(false) && line(looked, source) == 2
+}
+
 test "rewinding restores variables, output and earlier stops" {
     let source = "var total=0;\nfn count(n){\n total=total+n;\n print total;\n}\nfor x in [2,3,7]{count(x);}"
     let d = debugger(source)?

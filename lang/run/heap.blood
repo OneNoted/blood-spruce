@@ -282,18 +282,26 @@ pub fn Heap.next_item(mut h: Heap, over: Value, at: u64) -> Option<(Value, u64)>
 }
 
 pub fn Heap.adopt(mut h: Heap, other: Heap, v: Value) -> Value fails { Fault } {
+    let (used, touched) = (h.used, h.touched)
+    let adopted = try h.copy_from(other, v)
+    h.used = used
+    h.touched = touched
+    adopted?
+}
+
+priv fn Heap.copy_from(mut h: Heap, other: Heap, v: Value) -> Value fails { Fault } {
     match v {
         .Text(_) => h.add_text(other.text(v)?.to_owned()),
         .List(_) => {
             let items: Vec<Value> = []
-            for item in other.items(v)? { items.push(h.adopt(other, item)?) }
+            for item in other.items(v)? { items.push(h.copy_from(other, item)?) }
             h.add_list(move items)?
         },
         .Dict(_) => {
             let fields: Vec<Field> = []
             for field in other.fields(v)? {
-                let .Text(key) = h.adopt(other, .Text(field.key))? else { continue }
-                fields.push(Field { key, value: h.adopt(other, field.value)? })
+                let .Text(key) = h.copy_from(other, .Text(field.key))? else { continue }
+                fields.push(Field { key, value: h.copy_from(other, field.value)? })
             }
             h.add_dict(move fields)?
         },
