@@ -4,12 +4,12 @@ A scripting language with a bytecode compiler, virtual machine and diagnostic to
 
 ## Build
 
-Install [mise](https://mise.jdx.dev/) and review [mise.toml](mise.toml). It builds the pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter once and shares it between projects.
+Install [Blood](https://github.com/anomalyco/blood) and [mise](https://mise.jdx.dev/), then review [mise.toml](mise.toml). `mise run build` writes the program to `build/spruce`.
 
 ```sh
 mise trust
-mise install
 mise run test
+mise run build
 mise run run -- --help
 ```
 
@@ -18,10 +18,9 @@ mise run run -- --help
 ```sh
 mise run run -- debug examples/ledger.spr 'break 5' continue locals continue 'watch next' 'frame 1' 'watch charge'
 mise run run -- debug examples/ledger.spr continue 'break 5' reverse 'watch balance'
-mise run debugger
 ```
 
-Stop inside a closure, inspect its caller and rewind a finished run. To do this in Neovim, [configure the debug adapter](docs/releases/v0.10.0.md) or test it with `mise run adapter`. The [debugger guide](docs/releases/v0.9.0.md) traces the declined payment and lists commands for stepping, watches and source breakpoints.
+Stop inside a closure, inspect its caller and rewind a finished run. To do this in Neovim, [configure the debug adapter](docs/releases/v0.10.0.md) or test it with `mise run dap-neovim`. The [debugger guide](docs/releases/v0.9.0.md) traces the declined payment and lists commands for stepping, watches and source breakpoints.
 
 ## Expressions
 
@@ -35,14 +34,13 @@ These print 9, a token listing and true. Spruce compiles expressions to stack in
 
 Integers are signed 64-bit values. Division truncates toward zero. A remainder keeps the sign of its dividend. Text compares in UTF-8 byte order. Equality distinguishes types. Only a boolean accepts `!`.
 
-Use `disasm` to see what the VM executes. The first column is a zero-based instruction number. The second is the source byte offset. For example, an `if.true 8` that succeeds leaves the boolean on the stack and skips forward to instruction 8.
+Use `disasm` to see what the VM executes. The first column is a zero-based instruction number. The second is the line and column in the source. For example, an `if.true 8` that succeeds leaves the boolean on the stack and skips forward to instruction 8.
 
 ```sh
 mise run run -- disasm 'true || 1 / 0 == 0'
-mise run oracle
 ```
 
-The optional oracle uses Python 3 to generate small expression trees and compare integer results with a separate evaluator. The interpreter, compiler and normal tests run entirely in Blood.
+`mise run test` also generates small expression trees and compares their results with Blood's own arithmetic.
 
 ## Script files
 
@@ -72,7 +70,6 @@ This prints 55. The file runner only displays what you print. Inline `eval` also
 mise run run -- eval 'fn gcd(x,y) { if y == 0 { x } else { gcd(y, x % y) } } gcd(143,91)'
 mise run run -- run examples/primes.spr
 mise run run -- profile examples/primes.spr
-mise run oracle
 ```
 
 The first command prints 13. The [sieve](examples/primes.spr) chains closures together to reject composite numbers. The [function guide](docs/releases/v0.3.0.md) covers captured variables, call limits and interpretation of the profiler's instruction counts.
@@ -108,6 +105,6 @@ The [ferry planner](examples/ferry/plan.spr) imports sailing and pricing functio
 
 ## Editor
 
-Start the [language server](docs/releases/v0.7.0.md) in this checkout with `mise exec -- transfusion run -- lsp`. It can find definitions and references, report compiler errors and check that a rename preserves lexical scope. [Try an unfinished call](docs/releases/v0.8.0.md) for completion, signature help, spelling corrections and links to open sibling modules.
+Start the [language server](docs/releases/v0.7.0.md) with `build/spruce lsp`. It can find definitions and references, report compiler errors and check that a rename preserves lexical scope. [Try an unfinished call](docs/releases/v0.8.0.md) for completion, signature help, spelling corrections and links to open sibling modules.
 
-Run `mise run editor` for the protocol checks or `mise run neovim` for a headless Neovim session.
+Run `mise run neovim` for a headless Neovim session.

@@ -10,12 +10,15 @@ run = "blood test"
 [tasks.build]
 run = "mkdir -p build && blood build spruce.app.main -o build/spruce"
 
+[tasks.run]
+run = "blood run spruce.app.main --"
+
 [tasks.neovim]
 description = "Drive the language server with a real Neovim"
 depends = ["build"]
 run = "nvim --headless -u NONE -i NONE -n -l tests/oracle/lsp.lua"
 
-[tasks.nvim-dap]
+[tasks.dap-neovim]
 description = "Drive the debug adapter with nvim-dap, found through $NVIM_DAP"
 depends = ["build"]
 run = "nvim --headless -u NONE -i NONE -n -l tests/oracle/dap.lua"
