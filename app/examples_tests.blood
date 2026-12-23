@@ -32,7 +32,7 @@ test "the shop fails on its last order, and reversing finds the sale that lost t
         let project = open("examples/shop.spr")?
         let console = Console.new(project.sources, compile(project)?)
         let said = [console.obey(Order.parse(order)?)? for order in [
-            "continue", "break 6", "reverse", "watch stock", "reverse", "watch stock", "reverse", "watch stock",
+            "continue", "break 7", "reverse", "watch stock", "reverse", "watch stock", "reverse", "watch stock",
         ]]
         assert said[0].ends_with("missing key \"jam\"\n")
         assert said[3] == "dict {\"tea\": 3}\n" && said[5] == "dict {\"tea\": 4}\n"

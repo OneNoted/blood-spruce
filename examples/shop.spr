@@ -2,7 +2,8 @@ var stock = dict { "tea": 6, "jam": 4 };
 
 fn sell(item, count) {
     let left = stock[item] - count;
-    stock = if left == 0 { remove(stock, item) } else { put(stock, item, left) };
+    stock = put(stock, item, left);
+    if left == 0 { stock = remove(stock, item); }
     left
 }
 
