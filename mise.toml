@@ -4,7 +4,7 @@ run = "blood check"
 
 [tasks.lint]
 description = "Lint Spruce's own files"
-run = "blood lint $(git ls-files '*.blood')"
+run = "blood lint"
 
 [tasks.test]
 description = "Run the tests"
